@@ -1,0 +1,20 @@
+[workspace]
+resolver = "2"
+members = ["core", "studio", "app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# The tests draw thousands of pictures, so optimize during development too.
+[profile.dev]
+opt-level = 2

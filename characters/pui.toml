@@ -1,0 +1,35 @@
+# Fluffy white rabbit: long ears pink inside, tuft of a tail, reddish-brown eyes
+format = 1
+id = "pui"
+name = "ปุย"
+name_en = "Pui"
+
+[body]
+length = 0.9
+girth = 1.1
+legs = 0.85
+
+[head]
+cheeks = 1.2
+muzzle = 0.85
+
+[ears]
+shape = "long"
+size = 1.05
+
+[tail]
+shape = "stub"
+length = 1.2
+
+[coat]
+base = "#F4EEE9"
+belly = "#FFFFFF"
+fluff = 0.4
+inner_ear = "#F3B5B5"
+nose = "#E58F93"
+
+[eyes]
+color = "#A8574A"
+
+[motion]
+bounce = 1.4

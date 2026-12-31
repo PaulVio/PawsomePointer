@@ -1,0 +1,40 @@
+# Pomeranian: a round orange-brown ball of fluff, small ears, a thick mane, a plume of a tail over the back
+format = 1
+id = "khaofang"
+name = "ข้าวฟ่าง"
+name_en = "Khaofang"
+
+[body]
+length = 0.8
+girth = 1.0
+legs = 0.85
+neck = 1.0
+
+[head]
+size = 0.98
+cheeks = 1.1
+muzzle = 0.85
+tuck = 0.85
+snout = 0.45
+
+[ears]
+size = 0.9
+spread = 1.0
+
+[tail]
+shape = "plume"
+length = 0.8
+
+[coat]
+base = "#DE8C44"
+belly = "#FAD9A8"
+fluff = 1.0
+inner_ear = "#E9A48A"
+nose = "#33262A"
+
+[eyes]
+color = "#5A3620"
+shape = "bead"
+
+[motion]
+bounce = 1.3

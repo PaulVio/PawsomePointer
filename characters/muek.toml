@@ -1,0 +1,16 @@
+# All-black cat: nose, mouth, ears and paws are black too, only the eyes show
+format = 1
+id = "muek"
+name = "หมึก"
+name_en = "Muek"
+
+[coat]
+base = "#1C1A20"
+belly = "#1C1A20"
+pattern = "solid"
+inner_ear = "#1C1A20"
+nose = "#1C1A20"
+
+[eyes]
+color = "#F4C430"
+size = 1.05

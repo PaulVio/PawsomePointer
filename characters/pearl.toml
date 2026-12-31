@@ -1,0 +1,32 @@
+# Siamese cat: cream body, dark face, ears, legs and tail, blue eyes
+format = 1
+id = "pearl"
+name = "ไข่มุก"
+name_en = "Pearl"
+
+[body]
+girth = 0.95
+legs = 1.08
+
+[head]
+cheeks = 0.95
+muzzle = 0.95
+mouth = false
+
+[ears]
+size = 1.12
+
+[tail]
+shape = "thin"
+length = 1.05
+
+[coat]
+base = "#F3E6D3"
+belly = "#FFF9F0"
+pattern = "points"
+pattern_color = "#5A4038"
+inner_ear = "#A07A70"
+nose = "#C08A80"
+
+[eyes]
+color = "#4FA3E0"

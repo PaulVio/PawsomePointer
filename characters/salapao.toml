@@ -1,0 +1,39 @@
+# Chubby panda: creamy white, black ears, eye patches, shoulders and legs, short tuft of a tail
+format = 1
+id = "salapao"
+name = "ซาลาเปา"
+name_en = "Salapao"
+
+[body]
+girth = 1.3
+legs = 0.85
+
+[head]
+size = 1.04
+cheeks = 1.2
+muzzle = 1.1
+snout = 0.6
+
+[ears]
+shape = "round"
+size = 1.3
+spread = 1.1
+low = 0.25
+
+[tail]
+shape = "stub"
+length = 0.8
+
+[coat]
+base = "#F6F1E8"
+belly = "#FFFDF8"
+pattern = "panda"
+pattern_color = "#2B272E"
+inner_ear = "#4A424C"
+nose = "#2B272E"
+
+[eyes]
+color = "#8A5C3C"
+
+[motion]
+bounce = 0.9
