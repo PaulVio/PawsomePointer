@@ -99,6 +99,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "paw-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "toml",
+]
+
+[[package]]
+name = "paw-studio"
+version = "0.1.0"
+dependencies = [
+ "paw-core",
+ "png",
+]
+
+[[package]]
+name = "pawsomepointer"
+version = "0.1.0"
+dependencies = [
+ "paw-core",
+ "serde",
+ "toml",
+ "windows-sys",
+]
+
+[[package]]
 name = "png"
 version = "0.18.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -118,32 +144,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00f528c9ee4b908f08eb962dc889d0131b4f10de6eecd9e83c18fbaee1bef229"
 dependencies = [
  "unicode-ident",
-]
-
-[[package]]
-name = "paw-core"
-version = "0.1.0"
-dependencies = [
- "serde",
- "toml",
-]
-
-[[package]]
-name = "paw-studio"
-version = "0.1.0"
-dependencies = [
- "png",
- "paw-core",
-]
-
-[[package]]
-name = "pawsomepointer"
-version = "0.1.0"
-dependencies = [
- "paw-core",
- "serde",
- "toml",
- "windows-sys",
 ]
 
 [[package]]

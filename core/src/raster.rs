@@ -255,10 +255,17 @@ impl Egg {
         let (x, y, z) = (q.along(self.inv[0]), q.along(self.inv[1]), q.along(self.inv[2]));
         let edge = |d: F4| if self.soft <= 0.0 { (0.5 - d * scale).clamp(0.0, 1.0) } else { 1.0 - smooth4(-self.soft, self.soft, d) };
         if let Some((m, mid, edge)) = self.mask {
-            let away = N4::new(x, y.abs(), z).along(mid).lt(edge * (x * x + y * y + z * z).sqrt()).bits(); // most of the body faces elsewhere
-            if away == 15 { return F4::all(0.0); }
-            let (x, y, z, soft) = (x.get(), y.get(), z.get(), self.soft * self.inv[0].len());
-            return F4::of(std::array::from_fn(|i| if away >> i & 1 == 1 { 0.0 } else { m.cover(x[i], y[i], z[i], soft) }));
+            let look = |x: F4, y: F4, z: F4| {
+                let away = N4::new(x, y.abs(), z).along(mid).lt(edge * (x * x + y * y + z * z).sqrt()).bits(); // most of the body faces elsewhere
+                if away == 15 { return F4::all(0.0); }
+                let (x, y, z, soft) = (x.get(), y.get(), z.get(), self.soft * self.inv[0].len());
+                F4::of(std::array::from_fn(|i| if away >> i & 1 == 1 { 0.0 } else { m.cover(x[i], y[i], z[i], soft) }))
+            };
+            let here = look(x, y, z);
+            // Over its edge the skin falls away steeply, past the middle of the head and into the face on the other side. That is not seen from here.
+            let deep = (self.at.z - p.z).max(F4::all(0.0));
+            if !(here.gt(F4::all(0.0)) & deep.gt(F4::all(0.0))).any() { return here; }
+            return here.min(look(x + deep * self.inv[0].z, y + deep * self.inv[1].z, z + deep * self.inv[2].z));
         }
         if let Some([slope, long, deep]) = self.wedge {
             return edge((((x * x + 0.004).sqrt() - y) * slope).max((y - 1.0) * long).max((z.abs() - 1.0) * deep));

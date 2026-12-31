@@ -423,6 +423,26 @@ fn a_ragdoll_is_white_all_over_the_back_of_its_head() {
     } }
 }
 
+/// Beside the roots of the ears the skin falls away steeply behind the outline, and what lies there must not be taken for the face.
+#[test]
+fn the_patches_round_the_eyes_do_not_show_from_behind() {
+    let mut c = mek();
+    c.tail.shape = TailShape::Stub; // out of the way
+    c.coat.pattern_color = paw_core::pack::Color::hex(0x00C000);
+    for act in [Act::Idle, Act::Run, Act::Hold, Act::Sit, Act::Sleep] { for size in [1.0, 2.0, 4.0] {
+        let mut p = pose(act, 0.2, 1.0);
+        (p.head_pitch, p.head_roll, p.head_yaw) = (0.0, 0.0, 0.0);
+        let h = TAU / 4.0;
+        let (w, high) = ((CANVAS_W * size) as usize, (CANVAS_H * size) as usize);
+        let mut px = vec![0; w * high];
+        render(&build(&c, &p, h), View { scale: size, origin: ORIGIN }, &mut px, w, high);
+        let head = p.head.yaw(h);
+        let row = (CANVAS_H - ORIGIN.y - head.z * 0.878 - head.y * 0.479) * size;
+        let green = px[..row as usize * w].iter().filter(|&&q| (q >> 8 & 255) as i32 > (q >> 16 & 255) as i32 + 12).count();
+        assert_eq!(green, 0, "{act:?} at size {size}");
+    } }
+}
+
 #[test]
 fn the_ragdoll_widens_from_the_head_to_the_hips_without_a_neck() {
     // In front, sitting and holding on, as if a line were drawn around it from the crown down.
