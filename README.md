@@ -2,7 +2,7 @@
 
 A small animal that trots after your mouse pointer, for Windows. [ภาษาไทย](README.th.md)
 
-![The twelve characters](docs/images/characters.png)
+![The twelve characters: Som, Mek, Muek, Cookie, Pui, Pearl, Khaofang, Carrot, Cocoa, Salapao, Cinnamon and Plathu](docs/images/characters.png)
 
 - **One small file**, under 1 MB. Nothing to install.
 - **Light:** about 2 MB of memory, around 1% of the processor at most in its heaviest pose, and 0% while it sleeps ([measurements](docs/measurements.md)).
@@ -21,6 +21,8 @@ To keep it elsewhere, put `pawsomepointer.exe` in a folder of its own. It keeps 
 
 ## What it does
 
+![An orange cat shows how it reacts to each thing the mouse does. The table below says the same in words.](docs/images/reactions.png)
+
 | You | The animal |
 |---|---|
 | move the mouse | walks after it, or runs if you are fast |
@@ -31,7 +33,11 @@ To keep it elsewhere, put `pawsomepointer.exe` in a folder of its own. It keeps 
 | shake the mouse hard | gets dizzy and falls over |
 | leave the mouse alone | sits after 2–3 seconds, stretches, and sleeps after about half a minute |
 
-The menu also has size, following speed, opacity, a dot or a paw instead of the arrow, fading while you type, hiding from full-screen programs or from screenshots, starting with Windows, and the shortcut itself.
+## The menu
+
+The menu has the characters, size, following speed, opacity, a dot or a paw instead of the arrow, fading while you type, hiding from full-screen programs or from screenshots, starting with Windows, the language and the shortcut itself.
+
+![The menu, and what each of its entries does](docs/images/menu.png)
 
 ## Your own characters
 
