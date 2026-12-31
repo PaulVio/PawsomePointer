@@ -46,7 +46,7 @@ The menu has the characters, size, following speed, opacity, a dot or a paw inst
 ## Your own characters
 
 - **Random:** choose *Random character* in the menu as often as you like, and *Keep this random one* when you do.
-- **Written:** one character is one text file of shapes, proportions and colours. See the [character guide](docs/CHARACTER_GUIDE.md), which is written so that an AI assistant can follow it too: open this folder in one and describe the animal you want.
+- **Written:** one character is one text file of shapes, proportions and colours. The [character guide](docs/CHARACTER_GUIDE.md) shows it step by step in pictures. An AI assistant can follow it too: open this folder in one and describe the animal you want.
 
 ## Privacy
 

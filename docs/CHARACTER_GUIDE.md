@@ -6,6 +6,43 @@ A character is one `.toml` file. All of them share one skeleton and one set of p
 
 With an AI assistant, open this folder in it and ask, for example: *"Make a character with docs/CHARACTER_GUIDE.md: a calico cat with yellow eyes and a fluffy tail."* You can also attach a photo of an animal.
 
+## In pictures
+
+![Three ways to get a character: roll one, ask an AI assistant, or write a file. Then a puppy called Mochi, built up in six steps, and how to check it, look at it and add it.](images/steps.png)
+
+This is the file in the picture. Paste it into Notepad and save it as `mochi.toml` next to `paw-studio.exe`; under *Save as type* choose *All files*, or Notepad adds `.txt` to the name.
+
+```toml
+format = 1
+id = "mochi"
+name = "โมจิ"
+name_en = "Mochi"
+
+[coat]
+base = "#FFF1DC"
+belly = "#FFFFFF"
+nose = "#4A3A36"
+pattern = "patches"
+pattern_color = "#C98A4B"
+
+[ears]
+shape = "floppy"
+color = "#A9683A"
+
+[tail]
+shape = "curl"
+
+[eyes]
+color = "#8A5A33"
+
+[extras]
+collar = "#2F9E8F"
+```
+
+![The ears, eyes, tails, markings, sizes and colours to choose from](images/choices.png)
+
+The rest of this page says the same in more detail. Its commands are for a copy of the project (`target/release/paw-studio`); with the downloaded program, type `.\paw-studio` in its own folder.
+
 ## Steps for an AI assistant
 
 1. **Read the wish or look at the photo**, and note 3–5 things that make this animal what it is, such as the shape of its ears, its markings and the colour of its eyes. If you are not sure what the animal looks like, always find real photos first. Look at plush toys of it as well: their proportions are closer to this skeleton than those of the real animal. Use them only to see its features, and do not copy a picture. Choose what the user left open yourself, and say so when you hand it over.
@@ -101,7 +138,7 @@ The skeleton is a four-legged animal with a big head. It cannot make birds, snak
 
 The wish "a golden-brown puppy with floppy ears, cream muzzle and chest, a curled tail and a red collar" became [characters/kuki.toml](../characters/kuki.toml). The fluffy white rabbit is in [characters/pui.toml](../characters/pui.toml).
 
-## Without an AI assistant
+## Rolling one from the menu
 
 In the menu of the cat icon, choose **Random character**. The animal changes at once, and you can do it as often as you like: each new one takes the place of the last random one.
 
