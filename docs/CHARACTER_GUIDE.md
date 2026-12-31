@@ -4,7 +4,7 @@ For AI assistants, and for people who like to do it themselves. [ภาษาไ
 
 A character is one `.toml` file. All of them share one skeleton and one set of poses, so there is nothing to draw: you choose shapes, proportions and colours.
 
-With an AI assistant, open this folder in it and ask, for example: *"Make a character with docs/CHARACTER_GUIDE.md: a calico cat with yellow eyes and a fluffy tail."* You can also attach a photo of an animal.
+The shortest way with an AI assistant: open this folder in it and ask, for example, *"Make a character with docs/CHARACTER_GUIDE.md: a calico cat with yellow eyes and a fluffy tail."* A longer message, ready to copy, is [below](#asking-an-ai-assistant).
 
 ## In pictures
 
@@ -39,9 +39,50 @@ color = "#8A5A33"
 collar = "#2F9E8F"
 ```
 
+### Asking an AI assistant
+
+![Pick an AI, tell it what you want or send a photo, ask for changes, and look at the picture before you say yes](images/ask.png)
+
+**One that works in a folder**, such as Claude Code or Cursor: open the folder with `pawsomepointer.exe` and `paw-studio.exe` in it, and send this. Change the list to your own animal, and delete the lines you don't mind about.
+
+```text
+Make a character for PawsomePointer.
+Follow this guide: https://raw.githubusercontent.com/PaulVio/PawsomePointer/main/docs/CHARACTER_GUIDE.md
+paw-studio.exe is in this folder. Use it to check the file and to make the preview.
+
+Animal: calico cat
+Body: a little plump
+Coat: creamy white
+Markings: orange patches
+Ears: pointed, dark brown
+Tail: fluffy, not too long
+Eyes: big and yellow
+Extra: a red collar
+
+Choose what I left out, and tell me what you chose.
+Show me the preview picture, and install it only after I say yes.
+```
+
+**One you chat with**, such as Claude, ChatGPT or Gemini: download [this guide](CHARACTER_GUIDE.md) and attach it. Send the same list, with these lines in place of the first three and the last two:
+
+```text
+Make a character for PawsomePointer with the attached guide.
+Use only the fields and values in the guide.
+Give me the whole .toml file in one code block.
+Choose what I left out, and tell me what you chose.
+```
+
+Save its answer and check it like `mochi.toml` above. If `check` finds a mistake, paste the message into the chat. To have the looks improved, attach the preview picture.
+
+**With a photo**, attach it and write *"Make it look like the animal in the photo"* in place of the list. Best is a photo of the whole animal in daylight.
+
+**To change it**, say it in plain words: *"bigger ears"*, *"chubbier, with shorter legs"*, *"grey patches instead of orange"*.
+
+### All the choices
+
 ![The ears, eyes, tails, markings, sizes and colours to choose from](images/choices.png)
 
-The rest of this page says the same in more detail. Its commands are for a copy of the project (`target/release/paw-studio`); with the downloaded program, type `.\paw-studio` in its own folder.
+The rest of this page says the same in more detail. Its commands are for a copy of the project (`target/release/paw-studio`); with the downloaded program, type `.\paw-studio` in its own folder, and leave out `out/`.
 
 ## Steps for an AI assistant
 
@@ -52,6 +93,10 @@ The rest of this page says the same in more detail. Its commands are for a copy 
 5. **Improve it, three rounds at most.** If it is still not right, tell the user plainly what the skeleton cannot do.
 6. **Show the user the picture and wait for a yes.**
 7. **Install it** with `target/release/paw-studio install out/ID.toml`, and tell the user to choose it from the menu of the cat icon, under **Character**. The command does not overwrite an id that is already there. Use `install --replace` only when the user wants to change that character.
+
+**When the user asks for a change**, change only the fields it needs and leave the rest alone. Preview it again, and say which values you changed. A character that is installed already needs `install --replace`, after the user's yes.
+
+**If you cannot run programs**, as in a chat, write the whole file in one code block, using only the fields and ranges below. Say that you have not seen the picture. Ask the user to save the file as `ID.toml`, run `check` and `preview`, and send you the message and the picture. Then go on from step 5; the user installs it.
 
 If the character is on the screen already, it changes by itself within about a second (two while it sleeps). If there is a mistake in the new file, the old looks stay.
 
