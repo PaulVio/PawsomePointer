@@ -6,38 +6,23 @@ A character is one `.toml` file. All of them share one skeleton and one set of p
 
 The shortest way with an AI assistant: open this folder in it and ask, for example, *"Make a character with docs/CHARACTER_GUIDE.md: a calico cat with yellow eyes and a fluffy tail."* A longer message, ready to copy, is [below](#asking-an-ai-assistant).
 
-## In pictures
+## Three ways to a new animal
 
-![Three ways to get a character: roll one, ask an AI assistant, or write a file. Then a puppy called Mochi, built up in six steps, and how to check it, look at it and add it.](images/steps.png)
+![Roll one for a quick surprise, let an AI make the animal you have in mind, or write it yourself for full control](images/ways.png)
 
-This is the file in the picture. Paste it into Notepad and save it as `mochi.toml` next to `paw-studio.exe`; under *Save as type* choose *All files*, or Notepad adds `.txt` to the name.
+### Rolling one
 
-```toml
-format = 1
-id = "mochi"
-name = "โมจิ"
-name_en = "Mochi"
+![Choose Random character, roll again as often as you like, and keep the one you like. Below: twelve animals that came up, and how to rename, change or remove one.](images/roll.png)
 
-[coat]
-base = "#FFF1DC"
-belly = "#FFFFFF"
-nose = "#4A3A36"
-pattern = "patches"
-pattern_color = "#C98A4B"
+In the menu of the cat icon, choose **Random character**. The animal changes at once, and you can do it as often as you like: each new one takes the place of the last random one.
 
-[ears]
-shape = "floppy"
-color = "#A9683A"
+If you like one, choose **Keep this random one**. It is saved as `characters/mine-1.toml`, `mine-2.toml` and so on, and stays in the menu. You can rename it with `name` and `name_en` in its file.
 
-[tail]
-shape = "curl"
+To get rid of one, choose it under **Remove a character**. Its file goes to the Recycle Bin. The characters that come with the program cannot be removed, so this list is grey until you have added one.
 
-[eyes]
-color = "#8A5A33"
+The `characters` folder is always next to `pawsomepointer.exe`, wherever you put it, and is made when you roll for the first time. Only an exe that was just built in this project (`target/release`) uses the project's own `characters/`.
 
-[extras]
-collar = "#2F9E8F"
-```
+On the command line, `target/release/paw-studio random out/new.toml` only **writes a file**. It has to be installed with `install` and chosen in the menu before it shows. `random --seed NUMBER` gives the same animal every time.
 
 ### Asking an AI assistant
 
@@ -72,15 +57,48 @@ Give me the whole .toml file in one code block.
 Choose what I left out, and tell me what you chose.
 ```
 
-Save its answer and check it like `mochi.toml` above. If `check` finds a mistake, paste the message into the chat. To have the looks improved, attach the preview picture.
+Save its answer and check it like `mochi.toml` [below](#writing-it-yourself). If `check` finds a mistake, paste the message into the chat. To have the looks improved, attach the preview picture.
 
 **With a photo**, attach it and write *"Make it look like the animal in the photo"* in place of the list. Best is a photo of the whole animal in daylight.
 
 **To change it**, say it in plain words: *"bigger ears"*, *"chubbier, with shorter legs"*, *"grey patches instead of orange"*.
 
+### Writing it yourself
+
+![Save the text as mochi.toml, what each line changes in six steps, how to read a line, the three commands to try it out, and what to do about mistakes](images/write.png)
+
+This is the file in the picture. Paste it into Notepad and save it as `mochi.toml` next to `paw-studio.exe`; under *Save as type* choose *All files*, or Notepad adds `.txt` to the name.
+
+```toml
+format = 1
+id = "mochi"
+name = "โมจิ"
+name_en = "Mochi"
+
+[coat]
+base = "#FFF1DC"
+belly = "#FFFFFF"
+nose = "#4A3A36"
+pattern = "patches"
+pattern_color = "#C98A4B"
+
+[ears]
+shape = "floppy"
+color = "#A9683A"
+
+[tail]
+shape = "curl"
+
+[eyes]
+color = "#8A5A33"
+
+[extras]
+collar = "#2F9E8F"
+```
+
 ### All the choices
 
-![The ears, eyes, tails, markings, sizes and colours to choose from](images/choices.png)
+![The ears, eyes, tails, markings and sizes to choose from, and where each colour goes](images/choices.png)
 
 The rest of this page says the same in more detail. Its commands are for a copy of the project (`target/release/paw-studio`); with the downloaded program, type `.\paw-studio` in its own folder, and leave out `out/`.
 
@@ -182,15 +200,3 @@ The skeleton is a four-legged animal with a big head. It cannot make birds, snak
 ## Example: a puppy with floppy ears
 
 The wish "a golden-brown puppy with floppy ears, cream muzzle and chest, a curled tail and a red collar" became [characters/kuki.toml](../characters/kuki.toml). The fluffy white rabbit is in [characters/pui.toml](../characters/pui.toml).
-
-## Rolling one from the menu
-
-In the menu of the cat icon, choose **Random character**. The animal changes at once, and you can do it as often as you like: each new one takes the place of the last random one.
-
-If you like one, choose **Keep this random one**. It is saved as `characters/mine-1.toml`, `mine-2.toml` and so on, and stays in the menu. You can rename it with `name` and `name_en` in its file.
-
-To get rid of one, choose it under **Remove a character**. Its file goes to the Recycle Bin. The characters that come with the program cannot be removed, so this list is grey until you have added one.
-
-The `characters` folder is always next to `pawsomepointer.exe`, wherever you put it, and is made when you roll for the first time. Only an exe that was just built in this project (`target/release`) uses the project's own `characters/`.
-
-On the command line, `target/release/paw-studio random out/new.toml` only **writes a file**. It has to be installed with `install` and chosen in the menu before it shows. `random --seed NUMBER` gives the same animal every time.
