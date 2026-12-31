@@ -13,11 +13,15 @@ A small animal that trots after your mouse pointer, for Windows. [ภาษา�
 
 ## Start
 
-There is no download yet: [build it](#build), then open `target\release\pawsomepointer.exe`. An animal appears next to the pointer, and a cat's face among the icons at the bottom right of the screen (press ^ next to the clock if you do not see it).
+1. Download the zip from [Releases](https://github.com/PaulVio/PawsomePointer/releases/latest).
+2. Unpack it into a folder of its own.
+3. Open `pawsomepointer.exe`. Windows may warn that it does not know the program, because it is [not signed](#known-limits).
+
+You can also [build it yourself](#build). An animal appears next to the pointer, and a cat's face among the icons at the bottom right of the screen (press ^ next to the clock if you do not see it).
 
 Open the menu by clicking that icon or with **Ctrl+Alt+Shift+P**. The menu is in English, or in Thai if your Windows is; change it under **Language / ภาษา**.
 
-To keep it elsewhere, put `pawsomepointer.exe` in a folder of its own. It keeps `config.toml` and `characters` next to itself, so a folder it may not write to, such as Program Files, will not do.
+The program keeps `config.toml` and `characters` next to itself, so a folder it may not write to, such as Program Files, will not do.
 
 ## What it does
 
@@ -101,6 +105,6 @@ Most of the code was written with an AI assistant (Claude), directed and tried o
 
 Copyright (C) 2026 PawsomePointer contributors
 
-[GPL-3.0-or-later](LICENSE). Use it and change it for yourself as you like. If you pass it on, changed or not, free or for money, you must pass on the source code under the same licence. There is no warranty.
+[GPL-3.0-or-later](LICENSE). Use it and change it for yourself as you like. If you pass it on, changed or not, free or for money, you must pass on the source code under the same licence. There is no warranty. The source code is at <https://github.com/PaulVio/PawsomePointer>.
 
 The libraries it uses keep their own licences: [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).

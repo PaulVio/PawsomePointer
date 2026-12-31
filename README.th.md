@@ -13,13 +13,17 @@
 
 ## เริ่มใช้
 
-ตอนนี้ยังไม่มีไฟล์ให้ดาวน์โหลด ต้อง [build เอง](#build) แล้วเปิด `target\release\pawsomepointer.exe` สัตว์จะโผล่มาข้างเมาส์ พร้อมไอคอนหน้าแมวที่มุมขวาล่างของจอ (ถ้าไม่เห็น ให้กดลูกศร ^ ข้างนาฬิกา)
+1. ดาวน์โหลดไฟล์ zip จาก [Releases](https://github.com/PaulVio/PawsomePointer/releases/latest)
+2. แตกไฟล์ไว้ในโฟลเดอร์ของมันเอง
+3. เปิด `pawsomepointer.exe` Windows อาจเตือนว่าไม่รู้จักโปรแกรม เพราะ[ไฟล์ไม่ได้เซ็นชื่อ](#ข้อจำกัดที่รู้อยู่)
+
+จะ [build เอง](#build) ก็ได้ เปิดแล้วสัตว์จะโผล่มาข้างเมาส์ พร้อมไอคอนหน้าแมวที่มุมขวาล่างของจอ (ถ้าไม่เห็น ให้กดลูกศร ^ ข้างนาฬิกา)
 
 เปิดเมนูได้สองทาง: คลิกไอคอนแมว หรือกด **Ctrl+Alt+Shift+P**
 
 เมนูเป็นภาษาอังกฤษ ยกเว้น Windows ของคุณเป็นภาษาไทย เปลี่ยนได้ที่ **Language / ภาษา**
 
-อยากย้ายไปไว้ที่อื่น ให้วาง `pawsomepointer.exe` ในโฟลเดอร์ของมันเอง โปรแกรมเก็บ `config.toml` และ `characters` ไว้ข้างตัวเอง จึงไม่ควรวางใน Program Files ที่ Windows ไม่ให้บันทึก
+โปรแกรมเก็บ `config.toml` และ `characters` ไว้ข้างตัวเอง จึงไม่ควรวางใน Program Files ที่ Windows ไม่ให้บันทึก
 
 ## ทำอะไรได้
 
@@ -95,6 +99,6 @@ powershell -ExecutionPolicy Bypass -File tools/release.ps1
 
 Copyright (C) 2026 PawsomePointer contributors
 
-[GPL-3.0-or-later](LICENSE) ใช้และแก้เพื่อตัวเองได้ตามสบาย ถ้าส่งต่อให้คนอื่น จะแก้แล้วหรือไม่ แจกฟรีหรือขาย ต้องให้โค้ดภายใต้ license เดียวกันด้วย ไม่มีการรับประกัน
+[GPL-3.0-or-later](LICENSE) ใช้และแก้เพื่อตัวเองได้ตามสบาย ถ้าส่งต่อให้คนอื่น จะแก้แล้วหรือไม่ แจกฟรีหรือขาย ต้องให้โค้ดภายใต้ license เดียวกันด้วย ไม่มีการรับประกัน โค้ดอยู่ที่ <https://github.com/PaulVio/PawsomePointer>
 
 ไลบรารีที่ใช้มี license ของตัวเอง: [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt)

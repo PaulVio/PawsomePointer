@@ -19,7 +19,14 @@ foreach ($exe in 'pawsomepointer.exe', 'paw-studio.exe') {
     foreach ($s in $env:USERPROFILE, $env:USERPROFILE.Replace('\', '/'), $root, "\$env:USERNAME\") { if ($all.IndexOf($s, [StringComparison]::OrdinalIgnoreCase) -ge 0) { throw "$exe still holds '$s'" } }
     Copy-Item "$target\release\$exe" $dir
 }
-Copy-Item "$root\LICENSE", "$root\THIRD-PARTY-LICENSES.txt", "$root\README.md", "$root\README.th.md" $dir
+Copy-Item "$root\LICENSE", "$root\THIRD-PARTY-LICENSES.txt" $dir
+# The pictures and guides stay outside the package, so the READMEs in it point to those of this version on the web.
+$web = "https://github.com/PaulVio/PawsomePointer/blob/v$version/"
+foreach ($f in 'README.md', 'README.th.md') {
+    $text = [IO.File]::ReadAllText("$root\$f") -replace '(!\[[^\]]*\]\()(docs/[^)]+)\)', "`$1$web`$2?raw=true)" -replace '\]\((docs/[^)]+)\)', "]($web`$1)"
+    foreach ($m in [regex]::Matches($text, '\]\((?!https?:|#)([^)#]+)')) { if (-not (Test-Path "$root\$($m.Groups[1].Value)")) { throw "$f points to $($m.Groups[1].Value), which is not there" }; if ($m.Groups[1].Value -match '/') { throw "$f points out of the package: $($m.Groups[1].Value)" } }
+    [IO.File]::WriteAllText("$dir\$f", $text)
+}
 Copy-Item "$(rustc --print sysroot)\share\doc\rust\COPYRIGHT-library.html" "$dir\RUST-LIBRARY-LICENSES.html"
 if (Test-Path $zip) { Remove-Item $zip }
 Compress-Archive $dir $zip
