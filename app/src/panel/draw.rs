@@ -5,6 +5,7 @@ use super::stage::{self, Card, Play, Small, Stage, MOVES};
 use crate::settings::Pointer;
 use crate::shortcut::Key;
 use paw_core::motion::Act;
+use crate::update::{Step, OWN};
 use paw_ui::control::{rect, Rect};
 use paw_ui::paint::{Canvas, Ink, Sprite};
 use paw_ui::path::Path;
@@ -296,6 +297,10 @@ impl Draw<'_> {
         }
         self.plank(c, 590.0);
         c.picture(&self.art.sleeper, 500.0, 596.0);
+        let words = &mut *self.words;
+        let (x, at) = p.update_at(&mut |t, s, w| words.wide(t, s, w));
+        self.write(c, OWN, x, at.middle().1, 0.0, 14.5, PLAIN, l.soft);
+        if !spots.iter().any(|s| s.id == Id::Update) { self.write(c, &p.update(), at.x, at.middle().1, 0.0, 14.5, STRONG, if p.step == Step::Newest { l.good } else { l.ink }); }
         for spot in spots { let (id, at) = (spot.id, spot.at); let (x, y) = at.middle(); match id {
             Id::Back => { c.round(at, 20.0, self.lit(id, l.page)); c.line(&Path::svg(BACK).at(x - 10.0, y - 10.0, 1.0), 2.6, l.ink); }
             Id::Point(k) => {
@@ -320,7 +325,8 @@ impl Draw<'_> {
                 c.line(&Path::svg(DOWN).at(at.x + 23.0, y - 6.0, 1.0), 2.2, l.ink);
             }
             Id::Hide(k) => self.switch(c, id, at, [p.settings.fade_when_typing, p.settings.hide_on_full_screen, p.settings.hide_from_screenshots][k]),
-            Id::Guide => { self.link(c, id, at, s.guide); self.write(c, env!("CARGO_PKG_VERSION"), at.right() + 28.0, y, 0.0, 14.0, PLAIN, l.soft); }
+            Id::Guide => self.link(c, id, at, s.guide),
+            Id::Update => if matches!(p.step, Step::Found(_)) { c.round(at, 18.0, self.lit(id, l.on)); self.write(c, &p.update(), x, y, 0.5, 15.0, BOLD, l.ont); } else { self.link(c, id, at, &p.update()); }
             Id::Reset => self.link(c, id, at, s.reset),
             Id::Quit => { c.round(at, 18.0, self.lit(id, l.page)); self.write(c, s.quit, x, y, 0.5, 15.0, STRONG, l.ink); }
             _ => {}

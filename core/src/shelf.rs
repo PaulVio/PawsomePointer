@@ -64,10 +64,12 @@ pub fn list(folder: Option<&Path>) -> Vec<Item> {
         match read(&file) {
             Ok(c) => {
                 let same = all.iter_mut().find(|i| matches!(i, Item::Good { id, .. } if *id == c.id));
+                let named = file.file_stem().is_some_and(|s| *s == *c.id);
                 let new = good(c, Some(file));
                 match same {
                     Some(old @ Item::Good { file: None, .. }) => *old = new,
-                    Some(_) => {} // two files with one id: the first one stays
+                    // Two files with one id: the one that is named after it, or else the first.
+                    Some(old) => if named { *old = new; },
                     None => all.push(new),
                 }
             }
@@ -98,14 +100,22 @@ pub fn find(id: &str, folder: Option<&Path>) -> Result<(Character, Option<PathBu
 }
 
 /// Puts a character into the folder, which is made if need be. Unless `replace`, a different one with the same id stays.
+/// One with another id always does, also if its file has the name that this one would get.
 pub fn install(text: &str, folder: &Path, replace: bool) -> Result<PathBuf, String> {
     let c = Character::parse(text).map_err(|e| e.to_string())?;
-    let file = folder.join(format!("{}.toml", c.id));
+    let old = find(&c.id, Some(folder)).ok();
+    let file = match &old { Some((_, Some(f))) if replace => f.clone(), _ => folder.join(format!("{}.toml", c.id)) };
+    let here = file.exists().then(|| read(&file));
     if !replace {
-        if let Ok((old, _)) = find(&c.id, Some(folder)) { if old != c { return Err(format!("{}: there is another character with this id already, called {}", c.id, old.name)); } }
-        if file.exists() && read(&file).ok().as_ref() != Some(&c) { return Err(format!("{}: in the way", file.display())); }
+        if let Some((old, _)) = old.filter(|o| o.0 != c) { return Err(format!("{}: there is another character with this id already, called {}", c.id, old.name)); }
+        if here.as_ref().is_some_and(|h| h.as_ref() != Ok(&c)) { return Err(format!("{}: in the way", file.display())); }
     }
-    fs::create_dir_all(folder).and_then(|_| write(&file, text)).map_err(|e| format!("{}: {e}", file.display()))?;
+    put(text, &c.id, file)
+}
+/// Writes the character with this id into the file, unless another one lives there.
+fn put(text: &str, id: &str, file: PathBuf) -> Result<PathBuf, String> {
+    if let Some(other) = read(&file).ok().filter(|c| c.id != id) { return Err(format!("{}: this is the file of {}", file.display(), other.name)); }
+    file.parent().map_or(Ok(()), fs::create_dir_all).and_then(|_| write(&file, text)).map_err(|e| format!("{}: {e}", file.display()))?;
     Ok(file)
 }
 
@@ -133,7 +143,8 @@ pub fn roll(folder: &Path, seed: u64) -> Result<(), String> {
         let text = random::character(seed).replacen(&format!("\nid = \"random-{seed}\"\n"), "\nid = \"random\"\n", 1);
         let new = Character::parse(&text).map_err(|e| e.to_string())?;
         if before.as_ref().is_some_and(|b| (b.coat.pattern, b.coat.base) == (new.coat.pattern, new.coat.base)) { continue; }
-        return install(&text, folder, true).map(drop);
+        // Always this file: others with that id are copies somebody made.
+        return put(&text, RANDOM, folder.join("random.toml")).map(drop);
     }
     unreachable!()
 }
@@ -152,13 +163,16 @@ pub fn keep(folder: &Path) -> Result<String, String> {
 }
 
 /// Takes in a file from elsewhere and gives back the id. One that was rolled has a number that only counts in the folder it is from:
-/// where that is taken by another animal it gets a new one. None: some other id is taken, and `replace` was not said.
+/// where that is taken by another animal it gets a new one. None: some other id is taken, if only by a file with a mistake in it, and
+/// `replace` was not said.
 pub fn adopt(text: &str, folder: &Path, replace: bool) -> Result<Option<String>, String> {
     let c = Character::parse(text).map_err(|e| e.to_string())?;
     let other = added(&c.id, folder).is_some_and(|f| read(&f).ok().as_ref() != Some(&c));
     if c.id == RANDOM || other && c.id.strip_prefix("mine-").is_some_and(|n| n.parse::<u32>().is_ok()) { return number(&c, text, folder).map(Some); }
-    if other && !replace { return Ok(None); }
-    install(text, folder, true).map(|_| Some(c.id))
+    let own = folder.join(format!("{}.toml", c.id));
+    let taken = other || own.exists() && read(&own).is_err();
+    if taken && !replace { return Ok(None); }
+    install(text, folder, taken).map(|_| Some(c.id))
 }
 
 /// Puts an animal into the folder under the next number.

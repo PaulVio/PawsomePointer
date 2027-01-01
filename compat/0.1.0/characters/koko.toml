@@ -1,0 +1,35 @@
+# Brown bear cub: round ears, stout body, light muzzle, dark nose, short tuft of a tail
+format = 1
+id = "koko"
+name = "โกโก้"
+name_en = "Cocoa"
+
+[body]
+girth = 1.25
+legs = 0.85
+
+[head]
+cheeks = 1.15
+muzzle = 1.15
+snout = 0.9
+
+[ears]
+shape = "round"
+size = 1.35
+spread = 1.0
+low = 0.3
+
+[tail]
+shape = "stub"
+length = 0.8
+
+[coat]
+base = "#A9713F"
+belly = "#FBEBD3"
+inner_ear = "#F0D3AE"
+nose = "#3A241C"
+bib = 0.85
+
+[eyes]
+color = "#3F2618"
+shape = "bead"

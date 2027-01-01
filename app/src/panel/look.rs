@@ -27,6 +27,8 @@ pub struct Say {
     pub rests: &'static str, pub call: &'static str, pub hint: &'static str, pub ok: &'static str, pub nobody: &'static str, pub how: &'static str, pub broken: &'static str,
     pub gear: &'static str, pub pause: &'static str, pub pointer: &'static str, pub pointers: [&'static str; 3], pub start: &'static str, pub key: &'static str, pub hide: [&'static str; 3],
     pub guide: &'static str, pub reset: &'static str, pub quit: &'static str, pub back: &'static str, pub other: &'static str,
+    /// Ask for an update, looking for one, there is none, there is one (and its version follows), fetching it (and so many %), installing it.
+    pub update: [&'static str; 6],
 }
 static THAI: Say = Say {
     kinds: ["ทั้งหมด", "แมว", "หมา", "กระต่าย", "สัตว์ป่า", "ของฉัน"], moves: ["เดิน", "วิ่ง", "คลิก", "ลาก", "กลิ้ง", "ลูบ", "ตาลาย", "หลับ"], size: "ขนาด", opacity: "ความทึบ", speed: "ความไว",
@@ -34,6 +36,7 @@ static THAI: Say = Say {
     rests: "พักอยู่", call: "เรียกกลับมา", hint: "ปิดได้เลย เปิดใหม่ที่ไอคอนข้างนาฬิกา", ok: "เข้าใจแล้ว", nobody: "ยังไม่มีตัวของคุณ", how: "วิธีสร้าง", broken: "ไฟล์มีจุดผิด",
     gear: "ตั้งค่า", pause: "พัก", pointer: "ตัวชี้เมาส์", pointers: ["ลูกศรปกติ", "จุด", "อุ้งเท้า"], start: "เปิดพร้อม Windows", key: "ปุ่มลัดเปิดเมนู", hide: ["จางลงตอนพิมพ์", "ซ่อนเมื่อเต็มจอ", "ซ่อนจากภาพจับหน้าจอ"],
     guide: "คู่มือ", reset: "คืนค่าเริ่มต้น", quit: "ปิดโปรแกรม", back: "กลับ", other: "English",
+    update: ["ตรวจหาอัปเดต", "กำลังตรวจ", "ล่าสุดแล้ว", "อัปเดตเป็น", "กำลังโหลด", "กำลังติดตั้ง"],
 };
 static ENGLISH: Say = Say {
     kinds: ["All", "Cats", "Dogs", "Rabbits", "Wild", "Mine"], moves: ["Walk", "Run", "Click", "Drag", "Tumble", "Stroke", "Dizzy", "Sleep"], size: "Size", opacity: "Opacity", speed: "Speed",
@@ -41,6 +44,7 @@ static ENGLISH: Say = Say {
     rests: "Taking a break", call: "Call it back", hint: "Close this any time. The icon by the clock opens it.", ok: "Got it", nobody: "None of your own yet", how: "How to make one", broken: "mistake in the file",
     gear: "Settings", pause: "Take a break", pointer: "Pointer", pointers: ["Normal arrow", "Dot", "Paw"], start: "Start with Windows", key: "Menu shortcut", hide: ["Fade while typing", "Hide in full screen", "Hide from screenshots"],
     guide: "Guide", reset: "Reset", quit: "Quit", back: "Back", other: "ไทย",
+    update: ["Check for update", "Checking", "Up to date", "Update to", "Downloading", "Installing"],
 };
 pub fn say(l: Language) -> &'static Say { match l { Language::Thai => &THAI, Language::English => &ENGLISH } }
 

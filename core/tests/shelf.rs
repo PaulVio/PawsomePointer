@@ -265,3 +265,38 @@ fn what_was_rolled_in_another_folder_never_takes_the_place_of_one_that_is_here()
     assert!(text(&here, "probe").contains("D03030"));
     assert_eq!(adopt(&named("#30B040"), &here.0, true).unwrap().as_deref(), Some("probe"));
 }
+
+/// Three ways in which an animal that somebody had was written over without a word.
+#[test]
+fn a_file_taken_in_never_writes_over_another_animal_unasked() {
+    let t = Temp::new("adopt-over");
+    let at = |f: &str| t.0.join(f);
+    let read = |f: &str| fs::read_to_string(at(f)).unwrap();
+    // Somebody else lives in the file with that name.
+    fs::write(at("fluffy.toml"), text("cat-one", "One")).unwrap();
+    for replace in [false, true] { assert!(adopt(&text("fluffy", "Fluffy"), &t.0, replace).is_err()); }
+    assert_eq!(read("fluffy.toml"), text("cat-one", "One"));
+    // So does one with a mistake in it, which can be mended: it is asked about.
+    fs::write(at("probe.toml"), "my work, nearly done").unwrap();
+    assert_eq!(adopt(&text("probe", "Probe"), &t.0, false).unwrap(), None);
+    assert_eq!(read("probe.toml"), "my work, nearly done");
+    assert_eq!(adopt(&text("probe", "Probe"), &t.0, true).unwrap().as_deref(), Some("probe"));
+    assert_eq!(find("probe", Some(&t.0)).unwrap().0.name, "Probe");
+    // Replaced is the one that is meant, whatever its file is called, and no second one of that id comes up.
+    fs::write(at("a.toml"), text("zoe", "Old")).unwrap();
+    assert_eq!(adopt(&text("zoe", "New"), &t.0, true).unwrap().as_deref(), Some("zoe"));
+    assert!(find("zoe", Some(&t.0)).unwrap().0.name == "New" && !at("zoe.toml").exists());
+}
+
+#[test]
+fn the_file_named_after_its_animal_comes_before_a_copy_of_it() {
+    let t = Temp::new("copy");
+    roll(&t.0, 1).unwrap();
+    fs::copy(t.0.join("random.toml"), t.0.join("my-cat.toml")).unwrap();
+    let mine = fs::read_to_string(t.0.join("my-cat.toml")).unwrap();
+    fs::remove_file(t.0.join("random.toml")).unwrap();
+    roll(&t.0, 2).unwrap();
+    assert_eq!(fs::read_to_string(t.0.join("my-cat.toml")).unwrap(), mine, "rolled over somebody's copy");
+    assert_eq!(find(RANDOM, Some(&t.0)).unwrap().1, Some(t.0.join("random.toml")));
+    assert_eq!(added(RANDOM, &t.0), Some(t.0.join("random.toml")));
+}

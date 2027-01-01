@@ -13,12 +13,14 @@ mod startup;
 mod talk;
 mod tray;
 mod typing;
+mod update;
 mod watch;
 mod window;
 
 use demo::Demo;
 use input::{Event, Mouse};
 use link::{Knob, Note};
+use panel::Start;
 use pace::Pace;
 use talk::{complain, refused};
 use settings::{Language, Pointer, Settings};
@@ -51,8 +53,7 @@ const FADED: f32 = 0.35;
 /// `chosen`: the character in the settings file, whatever the command line says.
 struct Options { settings: Settings, chosen: String, demo: Option<Demo>, at: Option<V2>, seconds: f64 }
 
-fn options() -> Result<Options, String> {
-    let args: Vec<String> = env::args().skip(1).collect();
+fn options(args: Vec<String>) -> Result<Options, String> {
     // A demo leaves the user's settings alone.
     let demo = args.iter().any(|a| a == "--demo");
     let settings = if demo { Settings::default() } else { Settings::load()? };
@@ -77,9 +78,18 @@ fn options() -> Result<Options, String> {
 
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
-    match args.iter().map(String::as_str).collect::<Vec<_>>()[..] { ["--settings"] => return panel::run(false), ["--settings", "--first"] => return panel::run(true), _ => {} }
+    match args.iter().map(String::as_str).collect::<Vec<_>>()[..] { ["--settings"] => return panel::run(Start::Plain), ["--settings", "--first"] => return panel::run(Start::First),
+        // See update.rs.
+        ["--check", home] => std::process::exit(!update::check(Path::new(home)) as i32),
+        ["--install", home, window, pet] => return update::install(Path::new(home), window.parse().unwrap_or(0), pet == "pet"),
+        ["--settings", "--updated"] | ["--updated", "rest"] => return panel::run(Start::Updated),
+        ["--updated", "pet"] => { let _ = arrow::start("--settings --updated"); return pet(vec![]); }
+        _ => {} }
     if let [step @ ("--guard" | "--guarding"), pid] = args.iter().map(String::as_str).collect::<Vec<_>>()[..] { return arrow::guard(step, pid); }
-    if let Err(e) = options().and_then(run) {
+    pet(args);
+}
+fn pet(args: Vec<String>) {
+    if let Err(e) = options(args).and_then(run) {
         complain(&e);
         std::process::exit(1);
     }
@@ -117,7 +127,11 @@ fn load(name: &str) -> Result<(Character, Option<PathBuf>), String> {
     shelf::find(name, Some(&folder()))
 }
 /// Where characters are read, kept and removed. It need not exist yet.
+#[cfg(not(test))]
 fn folder() -> PathBuf { shelf::folder(&env::current_exe().unwrap_or_default()) }
+/// The tests must never touch the characters of the project.
+#[cfg(test)]
+fn folder() -> PathBuf { env::temp_dir().join(format!("paw-app-{}", std::process::id())) }
 
 /// What the menu and the window with the settings can change.
 /// `rolled`: there is a new animal under the same name. `missing`: the character that was chosen and could not be loaded, as long as another stands in for it.
@@ -248,9 +262,9 @@ fn run(o: Options) -> Result<(), String> {
     let timer = unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         if o.demo.is_none() {
-            CreateMutexW(null(), 0, w!("Local\\PawsomePointer"));
-            // It is there already. Whoever starts it again is looking for something to click on.
-            if GetLastError() == ERROR_ALREADY_EXISTS { panel::run(false); return Ok(()); }
+            CreateMutexW(null(), 0, link::ALIVE);
+            // It is there already, perhaps from another folder. Whoever starts it again is looking for something to click on.
+            if GetLastError() == ERROR_ALREADY_EXISTS { link::knock(); return Ok(()); }
         }
         TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), Relaxed);
         let precise = CreateWaitableTimerExW(null(), null(), CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
@@ -477,7 +491,7 @@ mod tests {
             assert!(matches!(c.untold(), Some(Note::State { settings, fresh: true, .. }) if settings.character == shelf::RANDOM), "roll {n}");
             assert_eq!(c.untold(), None, "once is enough");
         }
-        std::fs::remove_file(shelf::added(shelf::RANDOM, &folder()).unwrap()).unwrap();
+        std::fs::remove_dir_all(folder()).unwrap();
         // What was rolled in the window is known there.
         c.heed(Note::Set { settings: c.settings.clone(), fresh: true }, 0.0);
         assert_eq!(c.untold(), None);

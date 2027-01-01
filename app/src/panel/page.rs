@@ -3,9 +3,10 @@ use super::look::{say, Say};
 use crate::link::Knob;
 use crate::settings::{Language, Pointer, Settings, Speed, OPACITIES, SIZES, USUAL_SIZE};
 use crate::shortcut::Key;
+use crate::update::{Step, OWN};
 use paw_core::shelf::{kind, Item, Kind, RANDOM};
 use paw_ui::control::{rect, Rect, Scroll, Track};
-use paw_ui::text::{BOLD, STRONG};
+use paw_ui::text::{BOLD, PLAIN, STRONG};
 
 pub const SIZE: (f32, f32) = (1000.0, 672.0);
 pub const ALL: Rect = rect(0.0, 0.0, SIZE.0, SIZE.1);
@@ -25,12 +26,12 @@ pub enum Id {
     Follow, Language, Gear, Small, Close,
     Act(usize), Slide(usize), Keep, Again, No, Bin, Call, GotIt,
     Tab(usize), Roll, Add, Animal(usize), Bar, How,
-    Back, Point(usize), Start, KeyPick, KeyOn, Hide(usize), Guide, Reset, Quit,
+    Back, Point(usize), Start, KeyPick, KeyOn, Hide(usize), Guide, Update, Reset, Quit,
 }
 pub const KNOBS: [Knob; 3] = [Knob::Size, Knob::Opacity, Knob::Speed];
 /// What has to be done outside of the window.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Do { Nothing, Set, Pause, Small, Close, Play(usize), Roll, Keep, Remove(String), Broken(usize), Add, How, Guide, PickKey, Start, Reset, Quit }
+pub enum Do { Nothing, Set, Pause, Small, Close, Play(usize), Roll, Keep, Remove(String), Broken(usize), Add, How, Guide, Update, PickKey, Start, Reset, Quit }
 
 pub struct Spot { pub id: Id, pub at: Rect }
 /// One thing in the row under the large animal, from left to right.
@@ -50,6 +51,7 @@ pub struct Page {
     pub focus: Option<Id>,
     /// The name of one that is nowhere on the shelf, because it was named on the command line.
     pub stranger: String,
+    pub step: Step,
 }
 
 pub fn size_at(px: u32) -> f32 { ((px as f32 / SIZES.0 as f32).log2() / (SIZES.1 as f32 / SIZES.0 as f32).log2()).clamp(0.0, 1.0) }
@@ -57,7 +59,7 @@ fn size_of(k: f32) -> u32 { (SIZES.0 as f32 * (SIZES.1 as f32 / SIZES.0 as f32).
 
 impl Page {
     pub fn new(settings: Settings, hint: bool) -> Page {
-        Page { settings, paused: false, starts: false, items: vec![], gear: false, tab: 0, row: vec![], scroll: Scroll { seen: SHELF.w, ..Scroll::default() }, hint, added: false, before: None, over: None, down: None, focus: None, stranger: String::new() }
+        Page { settings, paused: false, starts: false, items: vec![], gear: false, tab: 0, row: vec![], scroll: Scroll { seen: SHELF.w, ..Scroll::default() }, hint, added: false, before: None, over: None, down: None, focus: None, stranger: String::new(), step: Step::Ask }
     }
     pub fn say(&self) -> &'static Say { say(self.settings.language) }
 
@@ -178,6 +180,7 @@ impl Page {
             add(Id::KeyOn, rect(422.0, 364.0, 42.0, 24.0));
             for k in 0..3 { add(Id::Hide(k), rect(902.0, 172.0 + 96.0 * k as f32, 42.0, 24.0)); }
             add(Id::Guide, rect(32.0, 618.0, wide(s.guide, 14.5, STRONG), 36.0));
+            if matches!(self.step, Step::Ask | Step::Found(_)) { add(Id::Update, self.update_at(wide).1); }
             let quit = wide(s.quit, 15.0, STRONG) + 40.0;
             add(Id::Quit, rect(968.0 - quit, 618.0, quit, 36.0));
             let reset = wide(s.reset, 14.5, STRONG);
@@ -207,6 +210,18 @@ impl Page {
         all
     }
 
+    /// What is said about updates.
+    pub fn update(&self) -> String {
+        let s = self.say().update;
+        match &self.step { Step::Ask => s[0].into(), Step::Looking => s[1].into(), Step::Newest => s[2].into(), Step::Found(v) => format!("{} {v}", s[3]), Step::Loading(n) => format!("{} {n}%", s[4]), Step::Installing => s[5].into() }
+    }
+    /// Where the version stands, and after it what is said about updates.
+    pub fn update_at(&self, wide: &mut dyn FnMut(&str, f32, i32) -> f32) -> (f32, Rect) {
+        let version = 32.0 + wide(self.say().guide, 14.5, STRONG) + 28.0;
+        let (x, text) = (version + wide(OWN, 14.5, PLAIN) + 16.0, self.update());
+        (version, rect(x, 618.0, if matches!(self.step, Step::Found(_)) { wide(&text, 15.0, BOLD) + 40.0 } else { wide(&text, 14.5, STRONG) }, 36.0))
+    }
+
     /// What the hand or the keyboard is on is named, if it has no words of its own.
     pub fn tip(&self) -> Option<(Id, String)> {
         if self.down.is_some() { return None; }
@@ -226,6 +241,8 @@ impl Page {
     /// Something was clicked.
     pub fn press(&mut self, id: Id) -> Do {
         if !matches!(id, Id::Act(_)) { self.added = false; }
+        // Said once. Tomorrow there may be one.
+        if matches!(id, Id::Gear | Id::Back) && self.step == Step::Newest { self.step = Step::Ask; }
         match id {
             Id::Follow | Id::Call => { self.paused ^= true; Do::Pause }
             Id::Language => { self.settings.language = match self.settings.language { Language::Thai => Language::English, Language::English => Language::Thai }; Do::Set }
@@ -253,6 +270,7 @@ impl Page {
             Id::KeyOn => { self.settings.menu_key = if self.settings.menu_key == Key::Off { Key::P } else { Key::Off }; Do::Set }
             Id::Hide(k) => { let s = &mut self.settings; *[&mut s.fade_when_typing, &mut s.hide_on_full_screen, &mut s.hide_from_screenshots][k] ^= true; Do::Set }
             Id::Guide => Do::Guide,
+            Id::Update => Do::Update,
             Id::Reset => Do::Reset,
             Id::Quit => Do::Quit,
         }
@@ -335,6 +353,25 @@ mod tests {
         assert_eq!((see(2), see(3)), (vec!["kuki".to_string(), "khaofang".into()], vec!["pui".to_string()]));
         assert_eq!(see(4), ["carrot", "koko", "salapao", "obchoei", "plathu"]);
         assert_eq!(see(5), ["mine-1", "?"], "a broken file is shown, one that was not kept is not");
+    }
+    #[test]
+    fn an_update_is_asked_for_and_then_chosen_and_has_room_in_every_state() {
+        for language in [Language::Thai, Language::English] {
+            let mut p = page(&[]);
+            (p.gear, p.settings.language) = (true, language);
+            assert_eq!(p.press(Id::Update), Do::Update);
+            let (guide, reset) = (at(&p, Id::Guide), at(&p, Id::Reset));
+            for step in [Step::Ask, Step::Looking, Step::Newest, Step::Found("10.20.30".into()), Step::Loading(100), Step::Installing] {
+                let can = matches!(step, Step::Ask | Step::Found(_));
+                p.step = step;
+                let (version, r) = p.update_at(&mut wide);
+                assert!(version > guide.right() && r.x > version && r.right() + 20.0 < reset.x, "{:?}", p.step);
+                assert_eq!(p.spots(&mut wide).iter().any(|s| s.id == Id::Update), can);
+            }
+            p.step = Step::Newest;
+            p.press(Id::Back);
+            assert_eq!(p.step, Step::Ask, "tomorrow there may be one");
+        }
     }
     #[test]
     fn everything_is_inside_the_window_and_nothing_covers_anything_else() {

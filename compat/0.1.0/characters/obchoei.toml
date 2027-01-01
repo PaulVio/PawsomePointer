@@ -1,0 +1,33 @@
+# Red panda: rust-coloured, black belly and legs, white brows, cheeks, muzzle and ears, tear marks from eye to mouth, a fluffy ringed tail
+format = 1
+id = "obchoei"
+name = "อบเชย"
+name_en = "Cinnamon"
+
+[body]
+girth = 1.1
+legs = 0.92
+
+[head]
+cheeks = 1.12
+muzzle = 0.95
+
+[ears]
+shape = "round"
+size = 1.05
+spread = 1.08
+
+[tail]
+shape = "brush"
+length = 1.05
+
+[coat]
+base = "#C9582A"
+belly = "#FFF4E6"
+pattern = "redpanda"
+pattern_color = "#33242A"
+inner_ear = "#6B4640"
+nose = "#2E2226"
+
+[eyes]
+color = "#4A2C1E"

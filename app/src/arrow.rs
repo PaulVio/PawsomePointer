@@ -3,7 +3,7 @@ use crate::settings::Pointer;
 use crate::window::bitmap;
 use std::os::windows::ffi::OsStrExt;
 use std::ptr::{null, null_mut};
-use windows_sys::Win32::Foundation::CloseHandle;
+use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
 use windows_sys::Win32::Graphics::Gdi::{CreateBitmap, DeleteObject};
 use windows_sys::Win32::System::Threading::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -32,7 +32,13 @@ impl Drop for Arrow { fn drop(&mut self) { self.set(Pointer::Arrow); } }
 /// Starts a second copy of this program. Without `STARTF_FORCEOFFFEEDBACK` Windows would show the turning circle in place of
 /// the new arrow for five seconds, waiting for a window that never comes. `std::process::Command` cannot ask for that.
 pub fn start(what: &str) -> std::io::Result<()> {
-    let exe = std::env::current_exe()?;
+    let it = launch(&std::env::current_exe()?, what)?;
+    // SAFETY: the handle is ours, and nobody waits for that program.
+    unsafe { CloseHandle(it); }
+    Ok(())
+}
+/// The same for any program. Whoever calls this has to close the handle of its process.
+pub fn launch(exe: &std::path::Path, what: &str) -> std::io::Result<HANDLE> {
     let path: Vec<u16> = exe.as_os_str().encode_wide().chain([0]).collect();
     let mut line: Vec<u16> = [34].into_iter().chain(exe.as_os_str().encode_wide()).chain(format!("\" {what}\0").encode_utf16()).collect();
     // SAFETY: both strings end in zero and outlive the call, the structures are plain data, and the handles are closed.
@@ -42,9 +48,8 @@ pub fn start(what: &str) -> std::io::Result<()> {
         let mut it: PROCESS_INFORMATION = std::mem::zeroed();
         if CreateProcessW(path.as_ptr(), line.as_mut_ptr(), null(), null(), 0, 0, null(), null(), &how, &mut it) == 0 { return Err(std::io::Error::last_os_error()); }
         CloseHandle(it.hThread);
-        CloseHandle(it.hProcess);
+        Ok(it.hProcess)
     }
-    Ok(())
 }
 
 /// The guard is a second copy of this program that does nothing but wait for the first to end, in whatever way, and then

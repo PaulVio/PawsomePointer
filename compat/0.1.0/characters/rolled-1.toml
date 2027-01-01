@@ -1,0 +1,40 @@
+# rolled with paw-studio random --seed 1
+format = 1
+id = "random-1"
+name = "กาแฟ"
+name_en = "Coffee"
+
+[body]
+length = 1.01
+girth = 0.9
+legs = 1.13
+
+[head]
+size = 1
+cheeks = 1.04
+muzzle = 1.11
+
+[ears]
+shape = "pointed"
+size = 1.02
+spread = 1
+
+[tail]
+shape = "fluffy"
+length = 1.02
+
+[coat]
+base = "#ECE6EE"
+belly = "#FFFFFF"
+pattern = "ragdoll"
+pattern_color = "#6D6480"
+fluff = 0.79
+inner_ear = "#BFA0B5"
+nose = "#D48BA0"
+
+[eyes]
+color = "#C9772B"
+size = 0.95
+
+[motion]
+bounce = 0.84

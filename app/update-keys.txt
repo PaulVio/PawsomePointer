@@ -1,0 +1,3 @@
+# The public halves of the keys that updates are signed with: the one in use, and a spare. See tools/keys.ps1.
+3111cd084611bc466f9b19b9e7811251f282c1eed56a6ca0fbcedd78948fb8a17033e9628807df94cabd93c4631e95993fbaec10dd92513f13e61a1f34be946a
+fd91374d09b8bc457fe6eb9de8555f13bed6d79e06398409c60ea441c80255fb142c7be4fc53d586d3d0f2791ff4fc18baae5f9c0f6afe307370b5a9b77b2a1a

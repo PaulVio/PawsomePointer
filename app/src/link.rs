@@ -1,15 +1,28 @@
 //! What the pet and the window with the settings tell each other. They are two programs made from one file, so that the
 //! window costs nothing while it is closed. As long as there is a pet, only it writes config.toml.
 use crate::settings::Settings;
-use std::{ptr::null, sync::Mutex};
+use std::{env, path::PathBuf, ptr::{null, null_mut}, sync::Mutex};
 use windows_sys::core::w;
-use windows_sys::Win32::Foundation::{HWND, LPARAM};
+use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, WAIT_OBJECT_0};
 use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
+use windows_sys::Win32::System::Threading::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 /// The names of the two windows, for Windows.
+#[cfg(not(test))]
 pub const PET: *const u16 = w!("PawsomePointer");
+#[cfg(not(test))]
 pub const PANEL: *const u16 = w!("PawsomePointerSettings");
+/// Held by the pet from its first moment to its last. There is one for all copies of the program.
+#[cfg(not(test))]
+pub const ALIVE: *const u16 = w!("Local\\PawsomePointer");
+// The tests must never reach a program that somebody is using meanwhile.
+#[cfg(test)]
+pub const PET: *const u16 = w!("PawsomePointerTest");
+#[cfg(test)]
+pub const PANEL: *const u16 = w!("PawsomePointerTestSettings");
+#[cfg(test)]
+pub const ALIVE: *const u16 = w!("Local\\PawsomePointerTest");
 
 /// What a slider changes.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -67,11 +80,74 @@ impl Note {
     }
 }
 
-/// The window of that name, if the other one is there.
-pub fn find(name: *const u16) -> Option<HWND> {
+/// The folder of the program that a window belongs to.
+fn home(hwnd: HWND) -> Option<PathBuf> {
+    let (mut pid, mut path, mut len) = (0, [0u16; 1024], 1024);
+    // SAFETY: the buffer is passed with its size, and the handle is checked and closed.
+    unsafe {
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        let of = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if of.is_null() { return None; }
+        let found = QueryFullProcessImageNameW(of, 0, path.as_mut_ptr(), &mut len) != 0;
+        CloseHandle(of);
+        if !found { return None; }
+    }
+    PathBuf::from(String::from_utf16_lossy(&path[..len as usize]).to_lowercase()).parent().map(Into::into)
+}
+/// The folder of this program, to be compared with others.
+pub fn own_home() -> PathBuf { PathBuf::from(env::current_exe().unwrap_or_default().to_string_lossy().to_lowercase()).parent().map(Into::into).unwrap_or_default() }
+
+/// The window of that name, if it belongs to this copy of the program. Another copy has other characters and settings.
+pub fn find(name: *const u16) -> Option<HWND> { windows(name).into_iter().find(|h| home(*h).is_none_or(|h| h == own_home())) }
+/// Those of all copies.
+fn windows(name: *const u16) -> Vec<HWND> {
+    let mut all: Vec<HWND> = vec![];
     // SAFETY: the name ends in zero.
-    let hwnd = unsafe { FindWindowW(name, null()) };
-    (!hwnd.is_null()).then_some(hwnd)
+    while let Some(next) = Some(unsafe { FindWindowExW(null_mut(), all.last().copied().unwrap_or(null_mut()), name, null()) }).filter(|h| !h.is_null() && !all.contains(h)) { all.push(next); }
+    all
+}
+
+/// What has become of a note to the pet.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Reach {
+    Took,
+    /// It is there and does not listen: it has only just started, or Windows keeps it waiting. It will, later.
+    Busy,
+    /// There is none, so nobody else keeps the settings of this copy.
+    Nobody,
+}
+/// Whether the pet can be reached at all.
+pub fn pet() -> Reach {
+    if find(PET).is_some() { return Reach::Took; }
+    // SAFETY: the name ends in zero, the handle is checked and closed.
+    let alive = unsafe { let m = OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, 0, ALIVE); if !m.is_null() { CloseHandle(m); } !m.is_null() };
+    if alive && windows(PET).is_empty() { Reach::Busy } else { Reach::Nobody }
+}
+pub fn tell(note: &Note) -> Reach {
+    if send(PET, note) { return Reach::Took; }
+    match pet() { Reach::Nobody => Reach::Nobody, _ => Reach::Busy }
+}
+/// Ends the pet and waits until it is gone. Returns whether it is; one that is asking something may take longer.
+pub fn end_pet() -> bool {
+    let Some(hwnd) = find(PET) else { return true };
+    let mut pid = 0;
+    // SAFETY: the handle is checked and closed.
+    unsafe {
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        let pet = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        if pet.is_null() { return false; }
+        let gone = send(PET, &Note::Quit) && WaitForSingleObject(pet, 10_000) == WAIT_OBJECT_0;
+        CloseHandle(pet);
+        gone
+    }
+}
+/// Asks the pet, of whatever copy, to open its own window. It may have been started a moment ago, and have none to be asked through.
+pub fn knock() {
+    for _ in 0..40 {
+        // SAFETY: to it this is a click on its icon. Whoever was just started may pass on the right to come to the front.
+        if let Some(&h) = windows(PET).first() { unsafe { AllowSetForegroundWindow(ASFW_ANY); PostMessageW(h, crate::tray::MESSAGE, 0, WM_LBUTTONUP as LPARAM); } return; }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
 }
 
 /// Returns whether it has arrived.
@@ -99,6 +175,8 @@ pub unsafe fn receive(data: LPARAM) -> bool {
     // Of a slider only the last place counts.
     if let (Some(Note::Try { .. }), Note::Try { .. }) = (mail.last(), &note) { mail.pop(); }
     mail.push(note);
+    // It may arrive while its reader is asking another program something, after having looked here. So it does not fall asleep over it.
+    PostThreadMessageW(GetCurrentThreadId(), WM_NULL, 0, 0);
     true
 }
 pub fn mail() -> Vec<Note> { std::mem::take(&mut MAIL.lock().unwrap()) }

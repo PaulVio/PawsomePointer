@@ -1,0 +1,19 @@
+# แก้เองได้ตอนปิด PawsomePointer แล้ว เพราะเมนูจะเขียนไฟล์นี้ใหม่ทั้งไฟล์
+# id ของตัวละคร เช่น som, mek, muek หรือที่อยู่ของไฟล์
+character = "random"
+# ขนาดเป็นพิกเซลบนจอที่ไม่ขยาย (48 ถึง 400) ในเมนู: 96 เล็กมาก, 112 เล็ก, 128 กลาง, 160 ใหญ่, 200 ใหญ่มาก
+size = 96
+# calm, normal หรือ eager
+speed = "calm"
+# ความทึบเป็น % (20 ถึง 100)
+opacity = 100
+# arrow, dot หรือ paw
+pointer = "dot"
+# thai หรือ english
+language = "thai"
+# ปุ่มลัดเรียกเมนู: ctrl+alt+shift+p (หรือ m, k, j) หรือ off
+menu_key = "off"
+# จางลงตอนพิมพ์ / ซ่อนเมื่อมีโปรแกรมเต็มจอ / ซ่อนจากภาพจับหน้าจอ
+fade_when_typing = true
+hide_on_full_screen = false
+hide_from_screenshots = false

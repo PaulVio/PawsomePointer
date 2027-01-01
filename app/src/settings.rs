@@ -1,7 +1,8 @@
 //! What the user has chosen, kept in config.toml next to the exe.
 use crate::shortcut::Key;
 use serde::Deserialize;
-use std::{env, fs, io::ErrorKind, path::PathBuf};
+use crate::update;
+use std::{env, fs, io::ErrorKind, path::{Path, PathBuf}};
 use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
 
 /// What the sliders offer, in pixels and in %. The file may ask for more.
@@ -68,13 +69,23 @@ pub const WINDOW: usize = 11;
 /// The last one, because nobody knows how many there will be.
 pub const CHARACTER: usize = 1000;
 
+/// The first line of the file, followed by a version.
+const MADE_BY: &str = "# PawsomePointer ";
+
 impl Settings {
     pub fn parse(text: &str) -> Result<Settings, String> {
-        let mut s: Settings = toml::from_str(text).map_err(|e| e.to_string())?;
+        let newer = text.lines().next().and_then(|l| l.strip_prefix(MADE_BY)).is_some_and(update::is_newer);
+        let mut s: Settings = if newer { Self::from_the_future(text) } else { toml::from_str(text) }.map_err(|e| e.to_string())?;
         if s.dot.take() == Some(true) && s.pointer == Pointer::Arrow { s.pointer = Pointer::Dot; }
         if !(48..=400).contains(&s.size) { return Err("size: 48 to 400".into()); }
         if !(20..=100).contains(&s.opacity) { return Err("opacity: 20 to 100".into()); }
         Ok(s)
+    }
+    /// What a newer version has written, without what this one does not know. Otherwise a word it does not know is a mistake.
+    fn from_the_future(text: &str) -> Result<Settings, toml::de::Error> {
+        let (mut all, known): (toml::Table, toml::Table) = (toml::from_str(text)?, toml::from_str(&Settings::default().text())?);
+        all.retain(|k, _| known.contains_key(k));
+        all.try_into()
     }
     pub fn text(&self) -> String {
         let name = self.character.replace('\\', "\\\\").replace('"', "\\\"");
@@ -84,7 +95,7 @@ impl Settings {
         let menu_key = self.menu_key.name().to_lowercase();
         let t = |thai, english| self.language.say(thai, english);
         // Each note stands above its line.
-        [
+        format!("{MADE_BY}{}\n", update::OWN) + &[
             (t("แก้เองได้ตอนปิด PawsomePointer แล้ว เพราะหน้าต่างตั้งค่าจะเขียนไฟล์นี้ใหม่ทั้งไฟล์\n# id ของตัวละคร เช่น som, mek, muek หรือที่อยู่ของไฟล์",
                 "Quit PawsomePointer before you change this file: the settings window writes all of it anew\n# id of the character, such as som, mek, muek, or the place of a file"), format!("character = \"{name}\"")),
             (t("ขนาดเป็นพิกเซลบนจอที่ไม่ขยาย (48 ถึง 400) ปกติ 128",
@@ -102,8 +113,10 @@ impl Settings {
     /// Whether nothing has ever been kept here.
     pub fn is_new() -> bool { Self::file().is_ok_and(|f| !f.exists()) }
     fn file() -> Result<PathBuf, String> { env::current_exe().map(|e| e.with_file_name("config.toml")).map_err(|e| e.to_string()) }
-    pub fn load() -> Result<Settings, String> {
-        let file = Self::file()?;
+    pub fn load() -> Result<Settings, String> { Self::file().and_then(|f| Self::read(f.parent().unwrap_or(&f))) }
+    /// What the program in that folder has kept.
+    pub fn read(home: &Path) -> Result<Settings, String> {
+        let file = home.join("config.toml");
         match fs::read_to_string(&file) {
             Ok(text) => Self::parse(&text).map_err(|e| format!("{}:\n{e}", file.display())),
             Err(e) if e.kind() == ErrorKind::NotFound => Ok(Settings { language: Language::of(unsafe { GetUserDefaultUILanguage() }), ..Settings::default() }), // the first start
@@ -138,6 +151,40 @@ mod tests {
         let off = Settings { menu_key: Key::Off, ..Settings::default() };
         let between = Settings { speed: Speed(73), size: 171, opacity: 43, ..Settings::default() };
         for s in [Settings::default(), off, between, other] { assert_eq!(Settings::parse(&s.text()), Ok(s)); }
+    }
+    /// Everything in compat/ was written by a version that somebody may be updating from.
+    #[test]
+    fn what_earlier_versions_wrote_can_be_read() {
+        let (mut versions, mut files) = (0, 0);
+        for v in fs::read_dir("../compat").unwrap().flatten().map(|e| e.path()).filter(|p| p.is_dir()) {
+            versions += 1;
+            for f in fs::read_dir(&v).unwrap().chain(fs::read_dir(v.join("characters")).unwrap()).flatten().map(|e| e.path()).filter(|p| p.is_file()) {
+                files += 1;
+                let text = fs::read_to_string(&f).unwrap();
+                if f.parent() == Some(&v) { let s = Settings::parse(&text).unwrap_or_else(|e| panic!("{f:?}: {e}")); assert_ne!(s, Settings::default(), "{f:?}"); assert_eq!(Settings::parse(&s.text()), Ok(s)); }
+                else { paw_core::pack::Character::parse(&text).unwrap_or_else(|e| panic!("{f:?}: {e}")); }
+            }
+        }
+        assert!(versions >= 1 && files >= 20);
+        let old = Settings::parse(&fs::read_to_string("../compat/0.1.0/config.toml").unwrap()).unwrap();
+        assert_eq!(old, Settings { character: "mine-2".into(), size: 160, speed: Speed(100), opacity: 80, pointer: Pointer::Paw, menu_key: Key::K, fade_when_typing: false, hide_on_full_screen: true, hide_from_screenshots: true, ..Settings::default() });
+    }
+    /// See compat/README.md.
+    #[test]
+    #[ignore]
+    fn keep_what_this_version_writes() {
+        let to = PathBuf::from("../compat").join(update::OWN);
+        fs::create_dir_all(to.join("characters")).unwrap();
+        for (name, language) in [("config.toml", Language::English), ("config-thai.toml", Language::Thai)] { fs::write(to.join(name), Settings { character: "mine-2".into(), size: 171, speed: Speed(73), opacity: 45, pointer: Pointer::Paw, menu_key: Key::K, language, ..Settings::default() }.text()).unwrap(); }
+        for (id, text) in paw_core::shelf::BUILT_IN { fs::write(to.join(format!("characters/{id}.toml")), text).unwrap(); }
+        for n in 1..=6 { fs::write(to.join(format!("characters/rolled-{n}.toml")), paw_core::random::character(n)).unwrap(); }
+    }
+    #[test]
+    fn a_file_from_a_later_version_is_read_as_far_as_it_is_known() {
+        let text = Settings { size: 171, ..Settings::default() }.text().replacen(update::OWN, "99.0.0", 1) + "wings = true\n";
+        assert_eq!(Settings::parse(&text), Ok(Settings { size: 171, ..Settings::default() }));
+        assert!(Settings::parse(&text.replacen("99.0.0", update::OWN, 1)).unwrap_err().contains("wings"));
+        assert!(Settings::parse(&text.replace("size = 171", "size = 9999")).is_err());
     }
     #[test]
     fn a_file_from_an_earlier_version_still_works() {

@@ -1,0 +1,32 @@
+# Red fox: white cheeks, muzzle and chest, big pointed ears with black backs, black socks, a big fluffy tail with a white tip, amber eyes
+format = 1
+id = "carrot"
+name = "แครอท"
+name_en = "Carrot"
+
+[body]
+girth = 0.98
+legs = 1.1
+
+[head]
+cheeks = 1.0
+muzzle = 0.95
+snout = 0.45
+
+[ears]
+size = 1.3
+
+[tail]
+shape = "fluffy"
+length = 1.25
+
+[coat]
+base = "#EC7A32"
+belly = "#FFF6EA"
+pattern = "fox"
+pattern_color = "#3B2A2C"
+inner_ear = "#F6DCC6"
+nose = "#2E2226"
+
+[eyes]
+color = "#F2C53D"

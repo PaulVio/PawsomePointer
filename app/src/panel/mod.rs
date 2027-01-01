@@ -5,10 +5,11 @@ mod look;
 mod page;
 mod stage;
 
-use crate::link::{self, Knob, Note};
+use crate::link::{self, Knob, Note, Reach};
 use crate::settings::{Language, Settings};
 use crate::shortcut::{Key, Shortcut, KEYS};
 use crate::talk::{complain, recycle, refused, sure};
+use crate::update::{self, Offer, Step, Trouble};
 use crate::window::bitmap;
 use crate::{arrow, folder, monitor, seed, startup, tray};
 use draw::{Art, Draw};
@@ -21,7 +22,7 @@ use paw_ui::control::{rect, Rect};
 use paw_ui::paint::Canvas;
 use paw_ui::text::Words;
 use stage::{Play, Stage};
-use std::{cell::{Cell, RefCell}, ptr::{null, null_mut}, time::Instant};
+use std::{cell::{Cell, RefCell}, hash::{DefaultHasher, Hash, Hasher}, ptr::{null, null_mut}, sync::mpsc::{channel, Receiver}, time::Instant};
 use windows_sys::core::w;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::{Dwm::*, Gdi::*};
@@ -134,15 +135,29 @@ struct Panel {
     held: f32,
     /// The slider that the pet has not been told about, and when it last was.
     untold: Option<Knob>, told: f64,
+    /// Something was chosen and the pet could not hear it yet, and whether the animal has a new look.
+    unsaid: Option<bool>,
     icon: HICON, close: bool,
+    /// What comes from whoever looks for an update meanwhile, and the one that was found.
+    news: Option<Receiver<News>>, offer: Option<Offer>,
 }
+enum News { Found(Option<Offer>), Far(u32), Fetched, Done, Bad(Trouble) }
 
-/// `first`: say how to come back here, because nobody has seen this window before.
-pub fn run(first: bool) {
+/// First: say how to come back here, because nobody has seen this window before. Updated: it was open when the program was replaced.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Start { Plain, First, Updated }
+
+fn own_folder() -> std::path::PathBuf { std::env::current_exe().unwrap_or_default().parent().map(Into::into).unwrap_or_default() }
+
+pub fn run(how: Start) {
     // SAFETY: plain calls, results checked where they matter.
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        CreateMutexW(null(), 0, w!("Local\\PawsomePointerSettings"));
+        // One for each copy of the program, because each has its own characters.
+        let mut home = DefaultHasher::new();
+        link::own_home().hash(&mut home);
+        let name: Vec<u16> = format!("Local\\PawsomePointerSettings-{:x}\0", home.finish()).encode_utf16().collect();
+        CreateMutexW(null(), 0, name.as_ptr());
         if GetLastError() == ERROR_ALREADY_EXISTS {
             // One of them is enough. It may have been started a moment ago, and not be up yet.
             AllowSetForegroundWindow(ASFW_ANY);
@@ -150,12 +165,17 @@ pub fn run(first: bool) {
             return;
         }
     }
-    let settings = Settings::load().unwrap_or_default();
-    match Panel::new(settings, first) { Some(p) => p.live(), None => complain("The window could not be opened") }
+    let settings = match Settings::load() {
+        Ok(s) => s,
+        // Defaults must not take the place of a file with a mistake in it. A pet that is there says how things are.
+        Err(e) if link::pet() == Reach::Nobody => return complain(&e),
+        Err(_) => Settings::default(),
+    };
+    match Panel::new(settings, how) { Some(p) => p.live(), None => complain("The window could not be opened") }
 }
 
 impl Panel {
-    fn new(settings: Settings, first: bool) -> Option<Panel> {
+    fn new(settings: Settings, how: Start) -> Option<Panel> {
         // SAFETY: as in `Window::new`.
         unsafe {
             let module = GetModuleHandleW(null());
@@ -178,11 +198,12 @@ impl Panel {
             SetWindowPos(hwnd, null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
             let who = character(&settings.character);
             let mut p = Panel {
-                hwnd, dc: CreateCompatibleDC(null_mut()), picture: null_mut(), px: null_mut(), w: 0, h: 0, zoom, shown: settings.character.clone(), page: Page::new(settings, first),
-                look: &LIGHT, words: Words::new(zoom), art: Art::default(), stage: Stage::new(who, zoom), dirty: Some(ALL), mouse: (-1.0, -1.0), touched: 0.0, held: 0.0, untold: None, told: 0.0, icon: null_mut(), close: false,
+                hwnd, dc: CreateCompatibleDC(null_mut()), picture: null_mut(), px: null_mut(), w: 0, h: 0, zoom, shown: settings.character.clone(), page: Page::new(settings, how == Start::First),
+                look: &LIGHT, words: Words::new(zoom), art: Art::default(), stage: Stage::new(who, zoom), dirty: Some(ALL), mouse: (-1.0, -1.0), touched: 0.0, held: 0.0, untold: None, told: 0.0, unsaid: None, icon: null_mut(), close: false, news: None, offer: None,
             };
+            if how == Start::Updated { (p.page.gear, p.page.step) = (true, Step::Newest); update::tidy(own_folder()); }
             p.page.starts = startup::is_on();
-            p.page.paused = link::find(link::PET).is_none();
+            p.page.paused = link::pet() == Reach::Nobody;
             p.size(zoom)?;
             p.colours();
             p.shelf();
@@ -291,8 +312,10 @@ impl Panel {
             let now = start.elapsed().as_secs_f64();
             for e in EVENTS.take() { self.happened(e, now); }
             for n in link::mail() { self.heard(n); }
+            while let Some(n) = self.news.as_ref().and_then(|n| n.try_recv().ok()) { self.updated(n); }
             if self.page.down.is_some_and(|d| matches!(d, Id::Slide(_))) && now - self.told > REMIND { if let Some(Id::Slide(k)) = self.page.down { self.untold = Some(KNOBS[k]); } }
             if let Some(knob) = self.untold.take() { link::send(link::PET, &Note::Try { settings: self.page.settings.clone(), knob }); self.told = now; }
+            self.say();
 
             let awake = now - self.touched < DOZE && moves || !matches!(self.stage.play, Play::Rest | Play::Nap);
             // SAFETY: two questions about a window of ours. Small or behind another one, nobody would see it move.
@@ -311,6 +334,7 @@ impl Panel {
             let mut sleep = f64::MAX;
             if plays { sleep = last + self.stage.rhythm() - now; }
             if matches!(self.page.down, Some(Id::Slide(_))) { sleep = sleep.min(self.told + REMIND - now); }
+            if self.unsaid.is_some() { sleep = sleep.min(0.3); }
             let ms = if sleep == f64::MAX { u32::MAX } else { (sleep.max(0.0) * 1000.0).ceil() as u32 };
             // SAFETY: waits for no handle, only for messages.
             unsafe { MsgWaitForMultipleObjectsEx(0, null(), ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE); }
@@ -318,6 +342,10 @@ impl Panel {
         // A slider that is still held ends here.
         if matches!(self.page.down, Some(Id::Slide(_))) { self.tell(false); }
         // SAFETY: the window is ours and nobody draws any more.
+        unsafe { ShowWindow(self.hwnd, SW_HIDE); }
+        // Nothing that was chosen gets lost. For a minute, because a question may be open at the pet.
+        for _ in 0..200 { if self.unsaid.is_none() { break; } std::thread::sleep(std::time::Duration::from_millis(300)); self.say(); }
+        // SAFETY: as above.
         unsafe { DestroyWindow(self.hwnd); }
     }
 
@@ -373,7 +401,7 @@ impl Panel {
             }
             Event::Scale(r) => self.scale(r),
             Event::Colours => self.colours(),
-            Event::Close => self.close = true,
+            Event::Close => self.leave(),
         }
     }
     /// The screen it is on now enlarges differently. `r`: where Windows wants it.
@@ -407,19 +435,32 @@ impl Panel {
 
     /// Something was chosen. Without the pet there is nobody else who would keep it.
     fn tell(&mut self, fresh: bool) {
-        let settings = self.page.settings.clone();
-        if !link::send(link::PET, &Note::Set { settings: settings.clone(), fresh }) { self.gone(); if let Err(e) = settings.save() { refused(&settings, &e); } }
-        if fresh || self.shown != settings.character { self.face(); }
+        self.unsaid = Some(fresh || self.unsaid == Some(true));
+        self.say();
+        if fresh || self.shown != self.page.settings.character { self.face(); }
         self.dirty = Some(ALL);
+    }
+    /// What was chosen and not said yet. As long as there is a pet, only it may write the file.
+    fn say(&mut self) {
+        let Some(fresh) = self.unsaid else { return };
+        let settings = self.page.settings.clone();
+        match link::tell(&Note::Set { settings: settings.clone(), fresh }) {
+            Reach::Busy => return,
+            Reach::Took => {}
+            Reach::Nobody => { self.gone(); if let Err(e) = settings.save() { self.unsaid = None; refused(&settings, &e); } }
+        }
+        self.unsaid = None;
     }
     /// The pet does not answer: it was quit, and somebody left this window open.
     fn gone(&mut self) { if !self.page.paused { self.page.paused = true; self.rest(); } }
 
     fn heard(&mut self, n: Note) {
         match n {
-            Note::State { settings, paused, fresh } => {
-                // The hand on a slider knows better.
-                if self.page.down.is_some_and(|d| matches!(d, Id::Slide(_))) { return; }
+            Note::State { mut settings, paused, fresh } => {
+                // It has not heard the latest yet.
+                if self.unsaid.is_some() { return; }
+                // The hand on a slider knows better, but only about that.
+                if let Some(Id::Slide(k)) = self.page.down { let now = &self.page.settings; match KNOBS[k] { Knob::Size => settings.size = now.size, Knob::Opacity => settings.opacity = now.opacity, Knob::Speed => settings.speed = now.speed } }
                 let was = std::mem::replace(&mut self.page.settings, settings);
                 if self.page.rolled() && was.character != shelf::RANDOM { self.page.before = Some(was.character.clone()); }
                 let other = self.page.settings.character != was.character;
@@ -429,7 +470,7 @@ impl Panel {
             }
             // SAFETY: the window is ours.
             Note::Show => unsafe { if IsIconic(self.hwnd) != 0 { ShowWindow(self.hwnd, SW_RESTORE); } SetForegroundWindow(self.hwnd); },
-            Note::Quit => self.close = true,
+            Note::Quit => self.leave(),
             _ => {}
         }
     }
@@ -461,21 +502,23 @@ impl Panel {
         match did {
             Do::Nothing => {}
             Do::Set => {
-                let random = shelf::added(shelf::RANDOM, &folder());
                 self.tell(false);
-                if let (Id::No, Some(file)) = (id, random) { let _ = std::fs::remove_file(file); }
+                // Only the one that was just rolled, and no copy that somebody made of an earlier one.
+                if id == Id::No { let _ = std::fs::remove_file(folder().join("random.toml")); }
                 if id == Id::No { self.shelf(); }
                 if id == Id::Language { let who = character(&self.page.settings.character); self.page.stranger = self.page.settings.language.say(&who.name, who.name_en.as_ref().unwrap_or(&who.name)).into(); }
             }
             Do::Pause => {
-                if !link::send(link::PET, &Note::Pause(self.page.paused)) && !self.page.paused {
-                    if let Err(e) = arrow::start("") { complain(&e.to_string()); self.page.paused = true; }
+                match link::tell(&Note::Pause(self.page.paused)) {
+                    Reach::Took => {}
+                    Reach::Busy => self.page.paused ^= true,
+                    Reach::Nobody => if !self.page.paused { if let Err(e) = arrow::start("") { complain(&e.to_string()); self.page.paused = true; } },
                 }
                 self.rest();
             }
             // SAFETY: the window is ours.
             Do::Small => unsafe { ShowWindow(self.hwnd, SW_MINIMIZE); },
-            Do::Close => self.close = true,
+            Do::Close => self.leave(),
             Do::Play(k) => self.stage.play(Play::Move(k)),
             Do::Roll => match shelf::roll(&folder(), seed()) { Ok(()) => { self.page.fell(); self.tell(true); self.shelf(); } Err(e) => refused(&self.page.settings, &e) },
             Do::Keep => match shelf::keep(&folder()) { Ok(id) => self.have(id), Err(e) => refused(&self.page.settings, &e) },
@@ -483,6 +526,7 @@ impl Panel {
             Do::Broken(i) => if let Item::Bad { why, .. } = &self.page.items[i] { complain(why); },
             Do::Add => self.add(),
             Do::How => browse(HOW[(t == Language::English) as usize]),
+            Do::Update => self.update(),
             Do::Guide => browse(GUIDE[(t == Language::English) as usize]),
             Do::PickKey => self.pick_key(),
             Do::Start => { let want = !self.page.starts; match startup::set(want) { Ok(()) => self.page.starts = startup::is_on(), Err(e) => complain(&format!("Windows: {e}")) } }
@@ -491,13 +535,55 @@ impl Panel {
                 self.page.reset();
                 self.tell(false);
             },
-            Do::Quit => { link::send(link::PET, &Note::Quit); self.close = true; }
+            Do::Quit => {
+                // SAFETY: the window is there or the call does nothing. A question that is open at the pet ends with it.
+                if !link::send(link::PET, &Note::Quit) { if let Some(pet) = link::find(link::PET) { unsafe { PostMessageW(pet, WM_CLOSE, 0, 0); } } }
+                self.close = true;
+            }
         }
         // What is under the hand may be something else now.
         if !self.page.gear { self.arrange(); }
         if matches!(id, Id::Tab(_)) { self.page.scroll.at = 0.0; self.page.show_chosen(); }
         self.point();
         self.dirty = Some(ALL);
+    }
+    /// In the moment in which the program is replaced this window has the work in hand, and closes by itself.
+    fn leave(&mut self) { self.close = self.page.step != Step::Installing; }
+
+    /// Looks for a newer version, or fetches the one that was found. That takes a while, so somebody else does it.
+    fn update(&mut self) {
+        let (to, news) = channel();
+        let hwnd = self.hwnd as usize;
+        let tell = move |n| {
+            let _ = to.send(n);
+            // SAFETY: wakes this window up, or does nothing once it has gone.
+            unsafe { PostMessageW(hwnd as HWND, WM_NULL, 0, 0); }
+        };
+        match self.page.step {
+            Step::Ask => { self.page.step = Step::Looking; std::thread::spawn(move || tell(update::look().map_or_else(News::Bad, News::Found))); }
+            Step::Found(_) => {
+                let Some(offer) = self.offer.take() else { return };
+                self.page.step = Step::Loading(0);
+                std::thread::spawn(move || {
+                    let home = own_folder();
+                    let did = update::fetch(&offer, &home, |n| tell(News::Far(n))).and_then(|()| { tell(News::Fetched); update::hand_over(&home) });
+                    tell(did.map_or_else(News::Bad, |()| News::Done));
+                });
+            }
+            _ => return,
+        }
+        self.news = Some(news);
+    }
+    fn updated(&mut self, n: News) {
+        self.dirty = Some(ALL);
+        match n {
+            News::Found(offer) => { self.page.step = offer.as_ref().map_or(Step::Newest, |o| Step::Found(o.version.clone())); self.offer = offer; }
+            News::Far(n) => self.page.step = Step::Loading(n),
+            News::Fetched => self.page.step = Step::Installing,
+            News::Done => self.close = true,
+            News::Bad(t) => { self.page.step = Step::Ask; self.draw(); complain(&t.say(self.page.settings.language)); }
+        }
+        self.point();
     }
     /// One more of one's own.
     fn have(&mut self, id: String) { self.page.got(id); self.tell(true); self.shelf(); }
@@ -636,9 +722,15 @@ mod tests {
         let mut p = new("koko", 0, Language::English); p.play(Play::Move(0), 1.0); p.page.over = Some(Id::Act(0)); all.push(("en", p));
         let mut p = new("plathu", 0, Language::English); p.look = &DARK; p.page.gear = true; p.page.focus = Some(Id::KeyPick); all.push(("darkgear", p));
         for k in 1..7 { let mut p = new(["som", "mek", "khaofang", "plathu", "pui", "salapao"][k - 1], 0, th); p.play(Play::Move(k), [1.0, 0.45, 1.6, 0.9, 1.0, 1.0][k - 1]); p.page.focus = Some(Id::Animal(3)); all.push((["run", "click", "drag", "tumble", "stroke", "dizzy"][k - 1], p)); }
+        for (name, step) in [("ask", Step::Ask), ("looking", Step::Looking), ("newest", Step::Newest), ("found", Step::Found("0.3.0".into())), ("loading", Step::Loading(45)), ("installing", Step::Installing)] { for (t, language, look) in [("th", th, &LIGHT), ("en", Language::English, &LIGHT), ("dark", th, &DARK)] {
+            let mut p = Paper::new("som", 0, language, 1.0);
+            (p.page.gear, p.page.step, p.look) = (true, step.clone(), look);
+            all.push((format!("update-{name}-{t}").leak(), p));
+        } }
         let to = std::path::Path::new("../out/window/real");
         std::fs::create_dir_all(to).unwrap();
         for (name, mut p) in all {
+            let zoom = p.zoom;
             let (w, h) = Panel::pixels(zoom);
             let head = [0x4D42u16, 0, 0, 0, 0, 54, 0, 40, 0, w as u16, 0, (-h) as u16, 0xFFFF, 1, 32]; // a BMP with the top row first
             let bytes = head.iter().flat_map(|x| x.to_le_bytes()).chain([0; 24]).chain(p.whole().iter().flat_map(|x| x.to_le_bytes())).collect::<Vec<u8>>();
