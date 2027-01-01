@@ -5,7 +5,7 @@
 //! takes their places itself, the program last and in one step. So whenever the power fails, there is one that works.
 use crate::settings::{Language, Settings};
 use crate::{arrow, link, talk::complain};
-use std::{fs, io::{self, Write}, os::windows::fs::OpenOptionsExt, path::{Path, PathBuf}, ptr::{null, null_mut}, time::Duration};
+use std::{fs, io::{self, Write}, os::windows::fs::OpenOptionsExt, path::{Path, PathBuf}, ptr::{null, null_mut}, sync::Mutex, time::Duration};
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows_sys::Win32::Networking::WinHttp::*;
 use windows_sys::Win32::Security::Cryptography::*;
@@ -15,6 +15,9 @@ use windows_sys::Win32::System::Threading::*;
 const SITE: &str = match option_env!("PAW_TEST_SITE") { Some(s) => s, None => "https://github.com/PaulVio/PawsomePointer/releases" };
 const KEYS: &str = match option_env!("PAW_TEST_KEYS") { Some(k) => k, None => include_str!("../update-keys.txt") };
 pub const OWN: &str = match option_env!("PAW_TEST_VERSION") { Some(v) => v, None => env!("CARGO_PKG_VERSION") };
+
+/// Ends the new pet with an error, for the same script.
+pub fn fail_if_asked() { if option_env!("PAW_TEST_FAILS").is_some() { std::thread::sleep(Duration::from_secs(2)); std::process::exit(1); } }
 
 const PROGRAM: &str = "pawsomepointer.exe";
 const ROOM: &str = ".update";
@@ -33,7 +36,7 @@ impl Trouble {
             Trouble::Offline(e) => format!("{}\n\n{e}", t.say("ต่อ GitHub ไม่ได้ ลองใหม่ทีหลัง", "GitHub could not be reached. Try again later.")),
             Trouble::Forged => t.say("ไฟล์อัปเดตไม่ครบหรือไม่ใช่ของแท้ จึงไม่ได้ติดตั้ง", "The update is incomplete or not genuine. Nothing was installed.").into(),
             Trouble::Folder(e) => format!("{}\n\n{e}", t.say("เขียนไฟล์ในโฟลเดอร์ของโปรแกรมไม่ได้ ยังใช้รุ่นเดิมอยู่", "The files in the folder of the program could not be changed. It is still the old version.")),
-            Trouble::Deaf => t.say("ตัวสัตว์ยังรอคำตอบในกล่องข้อความอยู่ ตอบก่อนแล้วลองใหม่", "The pet is still waiting for an answer in a message. Answer it, then try again.").into(),
+            Trouble::Deaf => t.say("PawsomePointer ยังรอคำตอบในกล่องข้อความอยู่ ตอบก่อนแล้วลองใหม่", "PawsomePointer is still waiting for an answer in a message. Answer it, then try again.").into(),
             Trouble::Unfit => t.say("รุ่นใหม่เปิดบนเครื่องนี้ไม่ได้ จึงใช้รุ่นเดิมต่อ", "The new version does not start on this computer. The old one stays.").into(),
         }
     }
@@ -167,9 +170,13 @@ fn patiently(mut what: impl FnMut() -> io::Result<()>) -> io::Result<()> {
     what()
 }
 
+/// Whether there are new files that are still needed. Held while the folder is emptied or removed.
+static WANTED: Mutex<bool> = Mutex::new(false);
+
 /// Fetches the files, and puts them into the folder `.update` of `home`. `far` hears how many % there are.
 pub fn fetch(offer: &Offer, home: &Path, mut far: impl FnMut(u32)) -> Result<(), Trouble> {
     let (room, bad) = (home.join(ROOM), |e: io::Error| Trouble::Folder(e.to_string()));
+    *WANTED.lock().unwrap() = true;
     // First of all, whether anything can be written here.
     fs::create_dir_all(&room).map_err(bad)?;
     let _one = lock(&room).map_err(bad)?;
@@ -193,13 +200,13 @@ fn ended(process: HANDLE, ms: u32) -> Option<u32> {
 pub fn hand_over(home: &Path) -> Result<(), Trouble> {
     let new = home.join(ROOM).join(PROGRAM);
     let start = |what: &str| arrow::launch(&new, what).map_err(|e| Trouble::Folder(e.to_string()));
-    let try_it = start(&format!("--check \"{}\"", home.display()))?;
+    let try_it = start("--check")?;
     let fit = ended(try_it, 15_000) == Some(0);
     // SAFETY: a handle of ours.
     unsafe { if !fit { TerminateProcess(try_it, 1); } CloseHandle(try_it); }
     if !fit { return Err(Trouble::Unfit); }
     let pet = match link::pet() { link::Reach::Nobody => false, link::Reach::Busy => return Err(Trouble::Deaf), link::Reach::Took => { if !link::end_pet() { return Err(Trouble::Deaf); } true } };
-    let go = start(&format!("--install \"{}\" {} {}", home.display(), std::process::id(), if pet { "pet" } else { "rest" }));
+    let go = start(&format!("--install {} {}", std::process::id(), if pet { "pet" } else { "rest" }));
     match go {
         // SAFETY: as above.
         Ok(p) => { unsafe { CloseHandle(p); } Ok(()) }
@@ -207,8 +214,10 @@ pub fn hand_over(home: &Path) -> Result<(), Trouble> {
     }
 }
 
-/// `--check`: whether this program can read what is in that folder.
-pub fn check(home: &Path) -> bool { Settings::read(home).is_ok() }
+/// Where a new program that is still in its folder is to go. Nobody has to tell it, and no path has to be written down and read again.
+fn goal(exe: &Path) -> Option<&Path> { exe.parent().filter(|p| p.file_name().is_some_and(|n| n == ROOM))?.parent() }
+/// `--check`: whether this program starts, and can read what is there.
+pub fn check() -> bool { std::env::current_exe().is_ok_and(|e| goal(&e).is_some_and(|home| Settings::read(home).is_ok())) }
 
 /// Puts the files into their places. If one of them cannot go there, all is as it was.
 fn swap(room: &Path, home: &Path, names: &[&str]) -> io::Result<()> {
@@ -237,35 +246,43 @@ fn undo(home: &Path, names: &[&str]) {
 }
 
 /// `--install`: this is the new program, and still in the folder where it was put. `window` is the process that has started it.
-pub fn install(home: &Path, window: u32, pet: bool) {
+pub fn install(window: u32, pet: bool) {
+    let exe = std::env::current_exe().unwrap_or_default();
+    let Some(home) = goal(&exe) else { return };
     let room = home.join(ROOM);
     let say = Settings::read(home).unwrap_or_default().language;
     // SAFETY: the handle is checked and closed.
-    unsafe { let w = OpenProcess(PROCESS_SYNCHRONIZE, 0, window); if !w.is_null() { ended(w, 20_000); CloseHandle(w); } }
+    let open = unsafe { let w = OpenProcess(PROCESS_SYNCHRONIZE, 0, window); !w.is_null() && { let open = WaitForSingleObject(w, 20_000) != WAIT_OBJECT_0; CloseHandle(w); open } };
     let program = home.join(PROGRAM);
     let back = |t: Trouble| {
         if let Ok(p) = arrow::launch(&program, if pet { "" } else { "--settings" }) { unsafe { CloseHandle(p); } }
         complain(&t.say(say));
     };
+    // It has a list or a question of its own open.
+    if open { return back(Trouble::Deaf); }
     let one = match lock(&room) { Ok(l) => l, Err(e) => return back(Trouble::Folder(e.to_string())) };
     let Some(offer) = fs::read(room.join("update.txt")).ok().and_then(|l| read(&l, KEYS)) else { return back(Trouble::Forged) };
     let names: Vec<&str> = offer.files.iter().map(|f| f.2.as_str()).collect();
     if let Err(e) = swap(&room, home, &names) { return back(Trouble::Folder(e.to_string())); }
     // One that fails at once was no improvement.
-    let failed = match arrow::launch(&program, if pet { "--updated pet" } else { "--updated rest" }) {
-        Ok(p) => { let code = ended(p, 6_000); unsafe { CloseHandle(p); } code.is_some_and(|c| c != 0) }
-        Err(_) => true,
-    };
+    let all: Vec<_> = ["--updated", "--settings --updated"][!pet as usize..].iter().map(|what| arrow::launch(&program, what)).collect();
+    let bad = |p: &io::Result<HANDLE>| p.as_ref().map_or(true, |p| ended(*p, 0).is_some_and(|code| code != 0));
+    let failed = (0..60).any(|_| { std::thread::sleep(Duration::from_millis(100)); all.iter().any(bad) });
+    for p in all.into_iter().flatten() {
+        // SAFETY: handles of ours. As long as one of them runs its file cannot be changed back.
+        unsafe { if failed { TerminateProcess(p, 1); WaitForSingleObject(p, 5_000); } CloseHandle(p); }
+    }
     if failed { undo(home, &names); drop(one); return back(Trouble::Unfit); }
-    for n in &names { let _ = fs::remove_file(home.join(format!("{n}.old"))); }
+    for n in &names { let old = home.join(format!("{n}.old")); let _ = patiently(|| if old.exists() { fs::remove_file(&old) } else { Ok(()) }); }
 }
 
-/// After an update: removes the folder of the new files as soon as the program in there has ended.
+/// After an update, or one that did not get to its end: removes the folder of the new files as soon as the program in there has ended.
 pub fn tidy(home: PathBuf) {
+    if !home.join(ROOM).exists() { return; }
     std::thread::spawn(move || for _ in 0..30 {
         std::thread::sleep(Duration::from_secs(1));
-        let room = home.join(ROOM);
-        if !room.exists() || lock(&room).is_ok() && fs::remove_dir_all(&room).is_ok() { return; }
+        let (room, wanted) = (home.join(ROOM), WANTED.lock().unwrap());
+        if *wanted || !room.exists() || lock(&room).is_ok() && fs::remove_dir_all(&room).is_ok() { return; }
     });
 }
 
@@ -292,6 +309,14 @@ mod tests {
         assert!(read(LIST.as_bytes(), "").is_none() && read(LIST.as_bytes(), &"0".repeat(128)).is_none());
         assert_eq!(KEYS.lines().filter(|k| unhex(k.trim()).is_some()).count(), 2, "one in use and a spare");
     }
+    /// tools/release.ps1 has made them: PAW_RELEASE is the folder.
+    #[test]
+    #[ignore = "reads what tools/release.ps1 has made"]
+    fn a_release_is_what_the_programs_out_there_take() {
+        let dir = PathBuf::from(std::env::var("PAW_RELEASE").expect("the folder"));
+        let offer = read(&fs::read(dir.join("update.txt")).unwrap(), KEYS).expect("signed with the key in use");
+        assert!(offer.version == env!("CARGO_PKG_VERSION") && offer.cut(&fs::read(dir.join("update.bin")).unwrap()).is_some());
+    }
     #[test]
     fn only_a_higher_version_is_newer() {
         assert!(version("0.10.0") > version("0.9.9") && version("1.0.0") > version("0.99.0"));
@@ -308,6 +333,11 @@ mod tests {
         let offer = read(LIST.as_bytes(), KEY).unwrap();
         assert_eq!(offer.cut(b"MIThello").unwrap(), [("LICENSE", &b"MIT"[..]), ("pawsomepointer.exe", b"hello")]);
         for bad in [&b"MIThellO"[..], b"MIThell", b"MIThello!", b""] { assert!(offer.cut(bad).is_none()); }
+    }
+
+    #[test]
+    fn the_new_program_knows_where_it_is_to_go() {
+        for (exe, home) in [(r"E:\.update\pawsomepointer.exe", Some(r"E:\")), (r"D:\My แมว\.update\pawsomepointer.exe", Some(r"D:\My แมว")), (r"D:\Paw\pawsomepointer.exe", None), (r"E:\pawsomepointer.exe", None)] { assert_eq!(goal(Path::new(exe)), home.map(Path::new), "{exe}"); }
     }
 
     fn there(t: &Temp) -> Vec<(String, String)> {

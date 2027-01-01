@@ -80,15 +80,13 @@ fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] { ["--settings"] => return panel::run(Start::Plain), ["--settings", "--first"] => return panel::run(Start::First),
         // See update.rs.
-        ["--check", home] => std::process::exit(!update::check(Path::new(home)) as i32),
-        ["--install", home, window, pet] => return update::install(Path::new(home), window.parse().unwrap_or(0), pet == "pet"),
-        ["--settings", "--updated"] | ["--updated", "rest"] => return panel::run(Start::Updated),
-        ["--updated", "pet"] => { let _ = arrow::start("--settings --updated"); return pet(vec![]); }
+        ["--check"] => std::process::exit(!update::check() as i32),
+        ["--install", window, pet] => return update::install(window.parse().unwrap_or(0), pet == "pet"),
+        ["--settings", "--updated"] => return panel::run(Start::Updated),
+        // Whoever has started this brings the old one back if it fails, and says so.
+        ["--updated"] => { update::fail_if_asked(); std::process::exit(options(vec![]).and_then(run).is_err() as i32) }
         _ => {} }
     if let [step @ ("--guard" | "--guarding"), pid] = args.iter().map(String::as_str).collect::<Vec<_>>()[..] { return arrow::guard(step, pid); }
-    pet(args);
-}
-fn pet(args: Vec<String>) {
     if let Err(e) = options(args).and_then(run) {
         complain(&e);
         std::process::exit(1);
@@ -164,15 +162,17 @@ impl Choices {
     /// From the window. `now` is in seconds.
     fn heed(&mut self, note: Note, now: f64) {
         match note {
-            Note::Set { settings, fresh } => { self.trying = None; self.rolled |= fresh; self.take(settings); self.told = Some((self.settings.clone(), self.paused)); }
+            Note::Set { settings, fresh } => { self.trying = None; self.rolled |= fresh; self.told = Some((settings.clone(), self.paused)); self.take(settings); }
             Note::Try { settings, knob } => { self.trying = Some((knob, now)); self.take(settings); }
             Note::Pause(yes) => { self.paused = yes; self.told = Some((self.settings.clone(), yes)); }
             Note::Hello => self.told = None,
             Note::Quit => self.quit = true,
-            Note::State { .. } | Note::Show => {}
+            Note::State { .. } | Note::Show | Note::Stay => {}
         }
     }
-    fn take(&mut self, s: Settings) {
+    fn take(&mut self, mut s: Settings) {
+        // It has not heard yet who stands in for the one that is missing.
+        if !self.rolled && self.missing.as_ref() == Some(&s.character) { s.character = self.settings.character.clone(); }
         if s.character != self.settings.character || self.rolled { self.missing = None; }
         self.settings = s;
     }
@@ -180,12 +180,14 @@ impl Choices {
     fn settle(&mut self, now: f64) {
         if self.trying.is_some_and(|(_, last)| now - last > SILENT) { self.trying = None; }
         if self.trying.is_some() { return; }
-        let kept = self.kept();
-        if self.saved.as_ref().is_some_and(|s| *s != kept) {
-            if let Err(e) = kept.save() { refused(&self.settings, &e); }
-            self.saved = Some(kept);
-        }
+        self.keep();
         if let Some(note) = self.untold() { link::send(link::PANEL, &note); }
+    }
+    fn keep(&mut self) {
+        let kept = self.kept();
+        if self.trying.is_some() || self.saved.as_ref().is_none_or(|s| *s == kept) { return; }
+        if let Err(e) = kept.save() { refused(&self.settings, &e); }
+        self.saved = Some(kept);
     }
     /// What the window does not know yet. It counts as told from now on.
     fn untold(&mut self) -> Option<Note> {
@@ -436,6 +438,12 @@ fn run(o: Options) -> Result<(), String> {
     mouse.stop();
     // Without the pet the window has nothing left to set.
     if o.demo.is_none() { link::send(link::PANEL, &Note::Quit); }
+    drop((arrow, keys, tray));
+    // SAFETY: the window is ours and nobody uses it any more. From now on the other window keeps what is chosen, as soon as this program has ended.
+    unsafe { DestroyWindow(window.hwnd); }
+    // What came after the last look is kept as well.
+    for note in link::mail() { choices.heed(note, 0.0); }
+    choices.keep();
     if o.demo.is_some() {
         // Only seen when the output is sent to a file, as tools/measure.ps1 does.
         let secs = start.elapsed().as_secs_f64();
@@ -495,6 +503,15 @@ mod tests {
         // What was rolled in the window is known there.
         c.heed(Note::Set { settings: c.settings.clone(), fresh: true }, 0.0);
         assert_eq!(c.untold(), None);
+    }
+    #[test]
+    fn a_window_that_knows_only_the_missing_one_does_not_choose_it_again() {
+        let gone = Settings { character: "nobody".into(), ..Settings::default() };
+        let mut c = Choices { missing: Some("nobody".into()), saved: Some(gone.clone()), ..some() };
+        c.heed(Note::Set { settings: Settings { size: 96, ..gone }, fresh: false }, 0.0);
+        assert!(c.settings.character == "som" && c.settings.size == 96, "it would complain once more, and forget the one that was chosen");
+        assert_eq!(c.kept().character, "nobody");
+        assert!(matches!(c.untold(), Some(Note::State { settings, .. }) if settings.character == "som"), "the window has to hear who stands in");
     }
     #[test]
     fn a_slider_ends_by_itself_when_the_window_has_gone() {

@@ -144,7 +144,13 @@ pub fn roll(folder: &Path, seed: u64) -> Result<(), String> {
         let new = Character::parse(&text).map_err(|e| e.to_string())?;
         if before.as_ref().is_some_and(|b| (b.coat.pattern, b.coat.base) == (new.coat.pattern, new.coat.base)) { continue; }
         // Always this file: others with that id are copies somebody made.
-        return put(&text, RANDOM, folder.join("random.toml")).map(drop);
+        let file = folder.join("random.toml");
+        // Somebody works on the last one by hand and is not done yet. It steps aside.
+        if file.exists() && read(&file).is_err() {
+            let aside = (1..).map(|i| folder.join(format!("random-{i}.toml"))).find(|f| !f.exists()).expect("there is a number left");
+            fs::rename(&file, aside).map_err(|e| format!("{}: {e}", file.display()))?;
+        }
+        return put(&text, RANDOM, file).map(drop);
     }
     unreachable!()
 }

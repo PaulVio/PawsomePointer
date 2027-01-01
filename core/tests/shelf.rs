@@ -145,6 +145,15 @@ fn rolling_puts_another_animal_in_the_same_place() {
 }
 
 #[test]
+fn a_file_with_a_mistake_is_not_lost_when_the_next_is_rolled() {
+    let t = Temp::new("aside");
+    roll(&t.0, 1).unwrap();
+    fs::write(t.0.join("random.toml"), "half of my work").unwrap();
+    for seed in [2, 3] { roll(&t.0, seed).unwrap(); }
+    assert_eq!(fs::read_to_string(t.0.join("random-1.toml")).unwrap(), "half of my work");
+    assert_eq!(fs::read_dir(&t.0).unwrap().count(), 2);
+}
+#[test]
 fn one_that_is_kept_stays_when_the_next_is_rolled() {
     let t = Temp::new("keep");
     assert!(keep(&t.0).is_err(), "nothing has been rolled yet");

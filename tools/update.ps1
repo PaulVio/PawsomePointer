@@ -1,17 +1,18 @@
 # Updates a copy of the program for real: looks, fetches, installs and starts again. The new version comes from this computer.
 # The program runs in a new folder of its own, and the clicks are sent to its window only. Close your own PawsomePointer first.
-# tools/update.ps1 -Build makes the two programs for it, which trust a throwaway key and look at 127.0.0.1 (two minutes); without it they are used again.
+# tools/update.ps1 -Build   makes the three programs for it, which trust a throwaway key and look at 127.0.0.1. Then
+# tools/update.ps1          runs it all.
 param([switch]$Build, [string]$Out = 'out/window/update')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot; . (Join-Path $PSScriptRoot 'keys.ps1'); $ErrorActionPreference = 'Stop'
-$made = "$root\target\update\trial"; $port = 47811
+$made = "$root\target\update\trial"; $port = 47811; $drive = $null; $ask = 190, 636; $menu = 0x8001
 if ($Build) {
     if (Test-Path $made) { Remove-Item $made -Recurse -Force }; [void](New-Item -ItemType Directory $made)
     $env:PAW_TEST_KEYS = New-Key "$made\trial.key"; $env:PAW_TEST_SITE = "http://127.0.0.1:$port"
     Push-Location $root
-    try { foreach ($v in '', '9.9.9') { $env:PAW_TEST_VERSION = $v; if (-not $v) { Remove-Item Env:PAW_TEST_VERSION }; cargo build --release --workspace --locked --target-dir "$root\target\update"; if ($LASTEXITCODE) { throw 'the build failed' }; $to = "$made\$(if ($v) { 'new' } else { 'old' })"; [void](New-Item -ItemType Directory $to); Copy-Item "$root\target\update\release\pawsomepointer.exe", "$root\target\update\release\paw-studio.exe" $to } }
+    try { foreach ($v in 'old', 'bad', 'new') { if ($v -ne 'old') { $env:PAW_TEST_VERSION = '9.9.9' }; $env:PAW_TEST_FAILS = if ($v -eq 'bad') { 'yes' } else { $null }; cargo build --release --workspace --locked --target-dir "$root\target\update"; if ($LASTEXITCODE) { throw 'the build failed' }; $to = "$made\$v"; [void](New-Item -ItemType Directory $to); Copy-Item "$root\target\update\release\pawsomepointer.exe", "$root\target\update\release\paw-studio.exe" $to } }
     finally { Pop-Location; Remove-Item Env:PAW_TEST_* }
-    [IO.File]::WriteAllText("$made\new\LICENSE", 'new licence')
+    [IO.File]::WriteAllText("$made\new\LICENSE", 'new licence'); return
 }
 if (-not (Test-Path "$made\new\pawsomepointer.exe")) { throw 'run it with -Build first' }
 Add-Type -AssemblyName System.Drawing
@@ -52,6 +53,8 @@ function Sum($f) { (Get-FileHash $f -Algorithm SHA256).Hash }
 function Ready { (Panel) -ne $none -and [U]::IsWindowVisible((Panel)) }
 # Puts a version up for the program to find. `exe`: what it has as its program.
 function Offer($from) { foreach ($d in 'latest\download', 'download\v9.9.9') { [void](New-Item -ItemType Directory -Force "$web\$d") }; New-Update '9.9.9' $from "$web\download\v9.9.9" "$made\trial.key"; Move-Item "$web\download\v9.9.9\update.txt" "$web\latest\download\update.txt" -Force }
+# Opens the page and presses the button: once to look, and once more to install.
+function Go { Start-Sleep -Milliseconds 600; Click 876 26; Click @ask 900; Click @ask }
 # Everything of the user's, as one word.
 function Mine { (Get-ChildItem "$dir\characters" | Sort-Object Name | ForEach-Object { "$($_.Name) $(Sum $_.FullName)" }) -join '|' }
 $base = Join-Path ([IO.Path]::GetFullPath($env:TEMP)) "paw-update-$PID"; $dir = "$base\My $([char]0x0E41)$([char]0x0E21)$([char]0x0E27)\PawsomePointer"; $web = "$base\web"; $exe = "$dir\pawsomepointer.exe"; $cfg = "$dir\config.toml"
@@ -63,7 +66,6 @@ try {
     [U]::Serve($web, $port)
     Start-Process $exe -WorkingDirectory $env:windir; [void](Until { (Pet) -ne $none }); Start-Process $exe; if (-not (Until { Ready })) { throw 'no window' }; Start-Sleep -Milliseconds 600
     Check 'nothing is asked of the network before somebody presses the button' ([U]::Asked -eq 0); Click 876 26
-    $ask = 190, 636
     Click @ask; $t = Answer; Check 'nothing there: it says so' ($t -match '404') $t
 
     Offer "$made\new"; $list = "$web\latest\download\update.txt"; $good = [IO.File]::ReadAllText($list)
@@ -81,6 +83,16 @@ try {
     Check 'if a file cannot be changed the old version goes on' ($t -match 'still the old version' -and (Sum $exe) -eq $old -and (Until { (Pet) -ne $none })) $t
     Check 'and nothing is left lying about' (-not (Get-ChildItem $dir | Where-Object { $_.Name -match '\.(old|new)$' })) ((Get-ChildItem $dir).Name -join ' ')
 
+    # One that starts here, and fails when it should stay.
+    Offer "$made\bad"; Start-Process $exe; [void](Until { Ready }); Go; $t = Answer
+    Check 'one that fails later on goes again, and the old one is back' ($t -match 'does not start' -and (Sum $exe) -eq $old -and (Until { (Pet) -ne $none }) -and (Panel) -eq $none) $t
+    Check 'and so are its files' ((Sum "$dir\paw-studio.exe") -eq (Sum "$made\old\paw-studio.exe") -and -not (Get-ChildItem $dir | Where-Object { $_.Name -match '\.(old|new)$' }))
+
+    # The menu of the pet is open, so it cannot end. It must not do so later either.
+    Offer "$made\new"; Start-Process $exe; [void](Until { Ready }); [void][U]::PostMessageW((Pet), $menu, $none, [IntPtr]0x205); Go; $t = Answer
+    Check 'a pet that is busy is not replaced' ($t -match 'still waiting' -and (Sum $exe) -eq $old) $t
+    [void][U]::PostMessageW((Pet), 0x1F, $none, $none); Start-Sleep -Milliseconds 1500; Check 'and stays when it is free again' ((Pet) -ne $none -and (Ready)); [void][U]::PostMessageW((Panel), 0x10, $none, $none); [void](Until { (Panel) -eq $none })
+
     Start-Process $exe; [void](Until { Ready }); Start-Sleep -Milliseconds 600; $before = Ours; Click 876 26; [U]::Slow = $true
     Click @ask 900; $w = [Diagnostics.Stopwatch]::StartNew(); Click @ask 700; Snap 'loading'
     Check 'the pet stays while the files are fetched' ((Pet) -ne $none)
@@ -93,11 +105,18 @@ try {
 
     # Once more without a pet.
     [void][U]::PostMessageW((Panel), 0x10, $none, $none); [void][U]::PostMessageW((Pet), 0x10, $none, $none); [void](Until { (Ours).Count -eq 0 } 8000)
-    Copy-Item "$made\old\pawsomepointer.exe" $exe -Force; Start-Process $exe '--settings'; [void](Until { Ready }); Start-Sleep -Milliseconds 600; [U]::Slow = $false; Click 876 26; Click @ask 900; Click @ask
+    [void](Until { -not (Test-Path "$dir\.update") } 8000); Copy-Item "$made\old\pawsomepointer.exe" $exe -Force; [U]::Slow = $false; Start-Process $exe '--settings'; [void](Until { Ready }); Go
     Check 'without a pet it comes back without one' ((Until { (Sum $exe) -eq $new -and (Ready) } 30000) -and (Pet) -eq $none)
+
+    # As on a stick: the folder is a whole drive.
+    [void][U]::PostMessageW((Panel), 0x10, $none, $none); [void](Until { (Ours).Count -eq 0 } 12000); Copy-Item "$made\old\pawsomepointer.exe" $exe -Force
+    $drive = 'T', 'U', 'V', 'W' | Where-Object { -not (Test-Path "${_}:\") } | Select-Object -First 1; subst "${drive}:" $dir
+    Start-Process "${drive}:\pawsomepointer.exe"; [void](Until { (Pet) -ne $none }); Start-Process "${drive}:\pawsomepointer.exe"; [void](Until { Ready }); $i = 0; [void][U]::GetWindowThreadProcessId((Pet), [ref]$i); Go
+    Check 'it works on a drive of its own' (Until { $j = 0; [void][U]::GetWindowThreadProcessId((Pet), [ref]$j); (Sum $exe) -eq $new -and (Ready) -and $j -and $j -ne $i } 30000)
 } finally {
     [U]::Close(); foreach ($w in (Box), (Panel), (Pet)) { if ($w -ne $none) { [void][U]::PostMessageW($w, 0x10, $none, $none) } }
     [void](Until { (Ours).Count -eq 0 } 12000); Ours | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+    if ($drive) { subst "${drive}:" /d }
     for ($i = 0; $i -lt 20 -and (Test-Path $base); $i++) { Remove-Item $base -Recurse -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 200 }
 }
 "$bad failed"

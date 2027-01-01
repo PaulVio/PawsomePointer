@@ -3,7 +3,7 @@
 use crate::settings::Settings;
 use std::{env, path::PathBuf, ptr::{null, null_mut}, sync::Mutex};
 use windows_sys::core::w;
-use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, WAIT_OBJECT_0};
+use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, WAIT_OBJECT_0};
 use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows_sys::Win32::System::Threading::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -39,6 +39,8 @@ pub enum Note {
     Try { settings: Settings, knob: Knob },
     Pause(bool),
     Quit,
+    /// Do not quit after all.
+    Stay,
     // To the window.
     State { settings: Settings, paused: bool, fresh: bool },
     Show,
@@ -61,6 +63,7 @@ impl Note {
             Note::Quit => (8, String::new()),
             Note::State { settings, paused, fresh } => (if *fresh { 12 } else { 9 } + *paused as usize, settings.text()),
             Note::Show => (11, String::new()),
+            Note::Stay => (14, String::new()),
         };
         (MARK | kind, text)
     }
@@ -75,27 +78,37 @@ impl Note {
             8 => Note::Quit,
             k @ (9 | 10 | 12 | 13) => Note::State { settings: settings()?, paused: k == 10 || k == 13, fresh: k > 11 },
             11 => Note::Show,
+            14 => Note::Stay,
             _ => return None,
         })
     }
 }
 
+/// The folder of a program that runs. Whatever way it was started, through a link to the folder or a letter that stands for it, this is where it really is.
+fn folder(process: HANDLE) -> Option<PathBuf> {
+    let (mut path, mut len) = ([0u16; 1024], 1024);
+    // SAFETY: the buffer is passed with its size, and the handle is open.
+    if unsafe { QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut len) } == 0 { return None; }
+    PathBuf::from(String::from_utf16_lossy(&path[..len as usize]).to_lowercase()).parent().map(Into::into)
+}
 /// The folder of the program that a window belongs to.
 fn home(hwnd: HWND) -> Option<PathBuf> {
-    let (mut pid, mut path, mut len) = (0, [0u16; 1024], 1024);
-    // SAFETY: the buffer is passed with its size, and the handle is checked and closed.
+    let mut pid = 0;
+    // SAFETY: the handle is checked and closed.
     unsafe {
         GetWindowThreadProcessId(hwnd, &mut pid);
         let of = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if of.is_null() { return None; }
-        let found = QueryFullProcessImageNameW(of, 0, path.as_mut_ptr(), &mut len) != 0;
+        let found = folder(of);
         CloseHandle(of);
-        if !found { return None; }
+        found
     }
-    PathBuf::from(String::from_utf16_lossy(&path[..len as usize]).to_lowercase()).parent().map(Into::into)
 }
 /// The folder of this program, to be compared with others.
-pub fn own_home() -> PathBuf { PathBuf::from(env::current_exe().unwrap_or_default().to_string_lossy().to_lowercase()).parent().map(Into::into).unwrap_or_default() }
+pub fn own_home() -> PathBuf {
+    // SAFETY: stands for this process and need not be closed.
+    folder(unsafe { GetCurrentProcess() }).or_else(|| env::current_exe().ok()?.parent().map(Into::into)).unwrap_or_default()
+}
 
 /// The window of that name, if it belongs to this copy of the program. Another copy has other characters and settings.
 pub fn find(name: *const u16) -> Option<HWND> { windows(name).into_iter().find(|h| home(*h).is_none_or(|h| h == own_home())) }
@@ -136,7 +149,9 @@ pub fn end_pet() -> bool {
         GetWindowThreadProcessId(hwnd, &mut pid);
         let pet = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
         if pet.is_null() { return false; }
-        let gone = send(PET, &Note::Quit) && WaitForSingleObject(pet, 10_000) == WAIT_OBJECT_0;
+        let ends = |ms| WaitForSingleObject(pet, ms) == WAIT_OBJECT_0;
+        // It must not end long after that, when nobody reckons with it any more. If it has already begun to, there is nothing to take back.
+        let gone = send(PET, &Note::Quit) && ends(10_000) || !send(PET, &Note::Stay) && ends(5_000);
         CloseHandle(pet);
         gone
     }
@@ -172,6 +187,7 @@ pub unsafe fn receive(data: LPARAM) -> bool {
     let text = if d.lpData.is_null() || d.cbData == 0 { &[][..] } else { std::slice::from_raw_parts(d.lpData.cast::<u8>(), d.cbData as usize) };
     let Some(note) = Note::read(d.dwData, text) else { return false };
     let mut mail = MAIL.lock().unwrap();
+    if note == Note::Stay { let n = mail.len(); mail.retain(|m| *m != Note::Quit); return mail.len() < n; }
     // Of a slider only the last place counts.
     if let (Some(Note::Try { .. }), Note::Try { .. }) = (mail.last(), &note) { mail.pop(); }
     mail.push(note);
@@ -190,7 +206,7 @@ mod tests {
     fn every_note_arrives_as_it_was_sent() {
         let s = some();
         let all = [Note::Hello, Note::Set { settings: s.clone(), fresh: false }, Note::Set { settings: s.clone(), fresh: true }, Note::Try { settings: s.clone(), knob: Knob::Size }, Note::Try { settings: s.clone(), knob: Knob::Opacity },
-            Note::Try { settings: s.clone(), knob: Knob::Speed }, Note::Pause(true), Note::Pause(false), Note::Quit, Note::State { settings: s.clone(), paused: true, fresh: false }, Note::State { settings: s.clone(), paused: false, fresh: false }, Note::State { settings: s.clone(), paused: true, fresh: true }, Note::State { settings: s, paused: false, fresh: true }, Note::Show];
+            Note::Try { settings: s.clone(), knob: Knob::Speed }, Note::Pause(true), Note::Pause(false), Note::Quit, Note::State { settings: s.clone(), paused: true, fresh: false }, Note::State { settings: s.clone(), paused: false, fresh: false }, Note::State { settings: s.clone(), paused: true, fresh: true }, Note::State { settings: s, paused: false, fresh: true }, Note::Show, Note::Stay];
         for n in all { let (kind, text) = n.write(); assert_eq!(Note::read(kind, text.as_bytes()), Some(n)); }
     }
     #[test]
@@ -210,5 +226,9 @@ mod tests {
         for n in [Note::Hello, at(100), at(101), at(102), Note::Pause(true), at(103)] { assert!(give(n)); }
         assert_eq!(mail(), [Note::Hello, at(102), Note::Pause(true), at(103)]);
         assert!(mail().is_empty());
+        // Whoever does not get an answer in time takes the question back.
+        for n in [Note::Pause(true), Note::Quit] { assert!(give(n)); }
+        assert!(give(Note::Stay) && !give(Note::Stay), "only once is there something to take back");
+        assert_eq!(mail(), [Note::Pause(true)]);
     }
 }
