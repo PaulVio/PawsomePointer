@@ -3,11 +3,14 @@
 mod arrow;
 mod demo;
 mod input;
+mod link;
 mod monitor;
 mod pace;
+mod panel;
 mod settings;
 mod shortcut;
 mod startup;
+mod talk;
 mod tray;
 mod typing;
 mod watch;
@@ -15,7 +18,9 @@ mod window;
 
 use demo::Demo;
 use input::{Event, Mouse};
+use link::{Knob, Note};
 use pace::Pace;
+use talk::{complain, refused};
 use settings::{Language, Pointer, Settings};
 use paw_core::brain::{Brain, Frame};
 use paw_core::math::{v2, V2};
@@ -24,12 +29,11 @@ use paw_core::pack::Character;
 use paw_core::rig::{build, room};
 use paw_core::shelf::{self, Item};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
-use std::{env, os::windows::ffi::OsStrExt, path::{Path, PathBuf}, ptr::{null, null_mut}, time::{Instant, SystemTime, UNIX_EPOCH}};
+use std::{env, path::{Path, PathBuf}, ptr::{null, null_mut}, time::{Instant, SystemTime, UNIX_EPOCH}};
 use windows_sys::core::w;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::System::Threading::*;
 use windows_sys::Win32::UI::HiDpi::*;
-use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 const HELP: &str = "pawsomepointer [som|mek|muek|FILE.toml] [--size 128] [--dot | --paw] [--demo NAME [--at X,Y]] [--seconds N]\n\nNAME: walk run tap both drag scroll stroke shake sit sleep";
@@ -73,6 +77,7 @@ fn options() -> Result<Options, String> {
 
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
+    match args.iter().map(String::as_str).collect::<Vec<_>>()[..] { ["--settings"] => return panel::run(false), ["--settings", "--first"] => return panel::run(true), _ => {} }
     if let [step @ ("--guard" | "--guarding"), pid] = args.iter().map(String::as_str).collect::<Vec<_>>()[..] { return arrow::guard(step, pid); }
     if let Err(e) = options().and_then(run) {
         complain(&e);
@@ -80,34 +85,18 @@ fn main() {
     }
 }
 
-fn complain(e: &str) {
-    let text: Vec<u16> = e.encode_utf16().chain([0]).collect();
-    // SAFETY: both strings end in zero.
-    unsafe { MessageBoxW(null_mut(), text.as_ptr(), w!("PawsomePointer"), MB_OK | MB_ICONERROR | MB_SETFOREGROUND); }
-}
-
-/// Asks before something is lost. No is the answer that is ready.
-fn sure(question: &str) -> bool {
-    let text: Vec<u16> = question.encode_utf16().chain([0]).collect();
-    // SAFETY: both strings end in zero.
-    unsafe { MessageBoxW(null_mut(), text.as_ptr(), w!("PawsomePointer"), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND) == IDYES }
-}
-
-/// Moves a file to the Recycle Bin. On a drive that has none, Windows asks first. Returns whether the file is gone.
-fn recycle(file: &Path) -> Result<bool, String> {
-    let from: Vec<u16> = file.as_os_str().encode_wide().chain([0, 0]).collect();
-    // SAFETY: plain data; the list of files ends in two zeros and outlives the call.
-    let (failed, stopped) = unsafe {
-        let mut job: SHFILEOPSTRUCTW = std::mem::zeroed();
-        (job.wFunc, job.pFrom, job.fFlags) = (FO_DELETE, from.as_ptr(), (FOF_ALLOWUNDO | FOF_WANTNUKEWARNING | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI) as u16);
-        (SHFileOperationW(&mut job) != 0, job.fAnyOperationsAborted != 0)
-    };
-    if stopped { Ok(false) } else if failed || file.exists() { Err(file.display().to_string()) } else { Ok(true) }
+/// Opens the window with the settings, or brings it to the front. `first`: nobody has seen it yet.
+fn open_panel(first: bool) {
+    // SAFETY: no pointers. The click was ours, so the window may come to the front in our place.
+    unsafe { AllowSetForegroundWindow(ASFW_ANY); }
+    if !link::send(link::PANEL, &Note::Show) { let _ = arrow::start(if first { "--settings --first" } else { "--settings" }); }
 }
 
 unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match message {
-        tray::MESSAGE if matches!(l as u32, WM_RBUTTONUP | WM_LBUTTONUP) => { PostThreadMessageW(GetCurrentThreadId(), MENU, 0, 0); 0 }
+        tray::MESSAGE if l as u32 == WM_RBUTTONUP => { PostThreadMessageW(GetCurrentThreadId(), MENU, 0, 0); 0 }
+        tray::MESSAGE if l as u32 == WM_LBUTTONUP => { PostThreadMessageW(GetCurrentThreadId(), PICKED, settings::WINDOW, 0); 0 }
+        WM_COPYDATA => link::receive(l) as LRESULT,
         WM_HOTKEY => { if shortcut::pressed() { PostThreadMessageW(GetCurrentThreadId(), MENU, 0, 0); } 0 }
         // Only while a menu is open: otherwise `Mouse::drain` takes these.
         WM_INPUT => { input::read(l, |e| if matches!(e, input::Event::Click(_)) { shortcut::clicked(hwnd); }); DefWindowProcW(hwnd, message, w, l) }
@@ -130,58 +119,72 @@ fn load(name: &str) -> Result<(Character, Option<PathBuf>), String> {
 /// Where characters are read, kept and removed. It need not exist yet.
 fn folder() -> PathBuf { shelf::folder(&env::current_exe().unwrap_or_default()) }
 
-/// What the menu can change.
+/// What the menu and the window with the settings can change.
 /// `rolled`: there is a new animal under the same name. `missing`: the character that was chosen and could not be loaded, as long as another stands in for it.
-struct Choices { settings: Settings, paused: bool, shelf: Vec<Item>, rolled: bool, missing: Option<String> }
+/// `saved`: what the file says, or None for a demo, which keeps nothing. `trying`: the slider that is being pulled, and when that was last said.
+/// `told`: what the window knows.
+struct Choices { settings: Settings, paused: bool, shelf: Vec<Item>, rolled: bool, missing: Option<String>, saved: Option<Settings>, trying: Option<(Knob, f64)>, told: Option<(Settings, bool)>, quit: bool }
+/// Without news for so long, whoever was pulling a slider has gone.
+const SILENT: f64 = 1.5;
 
 impl Choices {
     /// What goes into the file. Whoever only stands in is not a choice.
     fn kept(&self) -> Settings { Settings { character: self.missing.as_ref().unwrap_or(&self.settings.character).clone(), ..self.settings.clone() } }
+    /// From the menu.
     fn pick(&mut self, entry: usize) {
-        let (before, stood_in) = (self.kept(), self.settings.character.clone());
         match entry {
+            settings::QUIT => self.quit = true,
             settings::PAUSE => self.paused ^= true,
-            settings::STARTUP => if let Err(e) = startup::set(!startup::is_on()) {
-                complain(&format!("{} (error {e})", self.settings.language.say("เปลี่ยนการเปิดพร้อม Windows ไม่ได้", "Starting with Windows could not be changed")));
+            settings::WINDOW => open_panel(false),
+            settings::ROLL => match shelf::roll(&folder(), seed()) {
+                Ok(()) => (self.settings.character, self.rolled, self.missing) = (shelf::RANDOM.into(), true, None),
+                Err(e) => refused(&self.settings, &e),
             },
-            settings::REMOVE.. => self.remove(entry - settings::REMOVE),
-            settings::ROLL => match shelf::roll(&folder(), SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |t| t.as_nanos() as u64)) {
-                Ok(()) => (self.settings.character, self.rolled) = (shelf::RANDOM.into(), true),
-                Err(e) => self.refused(&e),
+            settings::KEEP => match shelf::keep(&folder()) { Ok(id) => self.settings.character = id, Err(e) => refused(&self.settings, &e) },
+            settings::CHARACTER.. => if let Some(id) = self.shelf.iter().filter_map(|i| match i { Item::Good { id, .. } => Some(id), _ => None }).nth(entry - settings::CHARACTER) {
+                (self.settings.character, self.missing) = (id.clone(), None);
             },
-            settings::KEEP => match shelf::keep(&folder()) { Ok(id) => self.settings.character = id, Err(e) => self.refused(&e) },
-            _ => {
-                let ids: Vec<String> = self.shelf.iter().filter_map(|i| match i { Item::Good { id, .. } => Some(id.clone()), _ => None }).collect();
-                self.settings.pick(entry, &ids);
-            }
-        }
-        if self.settings.character != stood_in || (settings::CHARACTER..settings::REMOVE).contains(&entry) { self.missing = None; }
-        if self.kept() != before { if let Err(e) = self.kept().save() { self.refused(&e); } }
-    }
-    /// Everything is kept next to the program, so it has to be allowed to write there.
-    fn refused(&self, e: &str) {
-        complain(&format!("{e}\n\n{}", self.settings.language.say("PawsomePointer เก็บทุกอย่างไว้ในโฟลเดอร์ของตัวเอง ถ้าเขียนไม่ได้ (เช่นอยู่ใน Program Files) ให้ปิดแล้วย้ายไปโฟลเดอร์อื่น",
-            "PawsomePointer keeps everything in its own folder. If it may not write there (in Program Files, for example), quit it and move it to another folder.")));
-    }
-    /// Removes a character by its place in the list. If it is the one on the screen, the one before it takes over.
-    fn remove(&mut self, at: usize) {
-        let all: Vec<(String, &str)> = self.shelf.iter().filter_map(|i| match i { Item::Good { id, name, name_en, .. } => Some((id.clone(), self.settings.language.say(name, name_en))), _ => None }).collect();
-        let Some(file) = all.get(at).and_then(|a| shelf::added(&a.0, &folder())) else { return };
-        let question = match self.settings.language {
-            Language::Thai => format!("ลบ \"{}\" ออกจากรายชื่อไหม?\n\nไฟล์จะย้ายไปอยู่ในถังขยะ", all[at].1),
-            Language::English => format!("Remove \"{}\" from the list?\n\nIts file goes to the Recycle Bin.", all[at].1),
-        };
-        if !sure(&question) { return; }
-        match recycle(&file) {
-            Ok(false) => {}
-            Ok(true) => if self.settings.character == all[at].0 { self.settings.character = all[at.saturating_sub(1)].0.clone(); },
-            Err(e) => self.refused(&e),
+            _ => {}
         }
     }
+    /// From the window. `now` is in seconds.
+    fn heed(&mut self, note: Note, now: f64) {
+        match note {
+            Note::Set { settings, fresh } => { self.trying = None; self.rolled |= fresh; self.take(settings); self.told = Some((self.settings.clone(), self.paused)); }
+            Note::Try { settings, knob } => { self.trying = Some((knob, now)); self.take(settings); }
+            Note::Pause(yes) => { self.paused = yes; self.told = Some((self.settings.clone(), yes)); }
+            Note::Hello => self.told = None,
+            Note::Quit => self.quit = true,
+            Note::State { .. } | Note::Show => {}
+        }
+    }
+    fn take(&mut self, s: Settings) {
+        if s.character != self.settings.character || self.rolled { self.missing = None; }
+        self.settings = s;
+    }
+    /// Once in every round: writes the file if something else was chosen, and tells the window what it does not know yet.
+    fn settle(&mut self, now: f64) {
+        if self.trying.is_some_and(|(_, last)| now - last > SILENT) { self.trying = None; }
+        if self.trying.is_some() { return; }
+        let kept = self.kept();
+        if self.saved.as_ref().is_some_and(|s| *s != kept) {
+            if let Err(e) = kept.save() { refused(&self.settings, &e); }
+            self.saved = Some(kept);
+        }
+        let state = (self.settings.clone(), self.paused);
+        if self.saved.is_some() && self.told.as_ref() != Some(&state) {
+            link::send(link::PANEL, &Note::State { settings: state.0.clone(), paused: state.1 });
+            self.told = Some(state);
+        }
+    }
+    /// Takes a break. Whoever pulls at its size or opacity wants to see it all the same.
+    fn resting(&self) -> bool { self.paused && !matches!(self.trying, Some((Knob::Size | Knob::Opacity, _))) }
 }
+/// Another number every time.
+fn seed() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |t| t.as_nanos() as u64) }
 
 /// Handles waiting messages, leaving mouse events for `Mouse::drain`. Returns false when it is time to quit.
-fn messages(tray: &mut Option<tray::Tray>, arrow: &arrow::Arrow, keys: &mut shortcut::Shortcut, choices: &mut Choices) -> bool {
+fn messages(tray: &mut Option<tray::Tray>, arrow: &arrow::Arrow, keys: &mut shortcut::Shortcut, choices: &mut Choices, now: f64) -> bool {
     // SAFETY: MSG is plain data.
     unsafe {
         let mut m: MSG = std::mem::zeroed();
@@ -194,9 +197,8 @@ fn messages(tray: &mut Option<tray::Tray>, arrow: &arrow::Arrow, keys: &mut shor
                             choices.shelf = shelf::list(Some(&folder()));
                             open_with(keys, tray, &choices.settings); // the chosen keys may be free again
                             Mouse::listen(keys.window); // a click elsewhere closes the menu, also while the cat rests
-                            PostThreadMessageW(GetCurrentThreadId(), PICKED, tray::menu(keys.window, &choices.settings, &choices.shelf, choices.paused, keys), 0);
+                            PostThreadMessageW(GetCurrentThreadId(), PICKED, tray::menu(keys.window, &choices.settings, &choices.shelf, choices.paused), 0);
                         }
-                        (PICKED, settings::QUIT) => return false,
                         (PICKED, entry) => choices.pick(entry),
                         _ => {}
                     }
@@ -204,6 +206,9 @@ fn messages(tray: &mut Option<tray::Tray>, arrow: &arrow::Arrow, keys: &mut shor
                 DispatchMessageW(&m);
             }
         }
+        for note in link::mail() { choices.heed(note, now); }
+        choices.settle(now);
+        if choices.quit { return false; }
         if TASKBAR.swap(false, Relaxed) { if let Some(t) = tray { t.again(); } }
         if POINTERS.swap(false, Relaxed) { arrow.renew(); }
         true
@@ -217,9 +222,9 @@ fn open_with(keys: &mut shortcut::Shortcut, tray: &mut Option<tray::Tray>, s: &S
     let news = (keys.held != Some(s.menu_key) && s.menu_key != shortcut::Key::Off).then(|| {
         let (wanted, held) = (s.menu_key.name(), keys.held.map(|k| k.name()));
         match (s.language, held) {
-            (Language::Thai, Some(held)) => format!("{wanted} มีโปรแกรมอื่นใช้อยู่ ตอนนี้ใช้ {held} เรียกเมนูแทน เลือกชุดอื่นได้ที่เมนู ปุ่มลัดเรียกเมนู"),
+            (Language::Thai, Some(held)) => format!("{wanted} มีโปรแกรมอื่นใช้อยู่ ตอนนี้ใช้ {held} เรียกเมนูแทน เลือกชุดอื่นได้ในหน้าต่างตั้งค่า"),
             (Language::Thai, None) => format!("{wanted} และชุดสำรองมีโปรแกรมอื่นใช้อยู่ทั้งหมด ตอนนี้เรียกเมนูได้จากไอคอนนี้"),
-            (Language::English, Some(held)) => format!("Another program uses {wanted}. For now {held} opens the menu. You can choose others under Shortcut for this menu."),
+            (Language::English, Some(held)) => format!("Another program uses {wanted}. For now {held} opens the menu. You can choose others in the settings."),
             (Language::English, None) => format!("Other programs use {wanted} and all the spare ones. For now the menu opens from this icon."),
         }
     });
@@ -241,7 +246,8 @@ fn run(o: Options) -> Result<(), String> {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         if o.demo.is_none() {
             CreateMutexW(null(), 0, w!("Local\\PawsomePointer"));
-            if GetLastError() == ERROR_ALREADY_EXISTS { return Err(o.settings.language.say("PawsomePointer เปิดอยู่แล้ว", "PawsomePointer is already running").into()); }
+            // It is there already. Whoever starts it again is looking for something to click on.
+            if GetLastError() == ERROR_ALREADY_EXISTS { panel::run(false); return Ok(()); }
         }
         TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), Relaxed);
         let precise = CreateWaitableTimerExW(null(), null(), CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
@@ -249,13 +255,15 @@ fn run(o: Options) -> Result<(), String> {
     };
     if timer.is_null() { return Err("CreateWaitableTimer failed".into()); }
 
-    let mut choices = Choices { settings: o.settings, paused: false, shelf: shelf::list(Some(&folder())), rolled: false, missing: None };
+    let first_time = o.demo.is_none() && Settings::is_new();
+    let mut choices = Choices { settings: o.settings, paused: false, shelf: shelf::list(Some(&folder())), rolled: false, missing: None, saved: None, trying: None, told: None, quit: false };
     let (mut character, file) = match load(&choices.settings.character) {
         Ok(found) => found,
         // Its file may be gone or broken. That is no reason to stay away altogether.
         Err(e) if o.demo.is_none() => { complain(&format!("{e}\n\n{}", choices.settings.language.say("ใช้ \"ส้ม\" แทนไปก่อน", "Using \"Som\" instead for now"))); (choices.missing, choices.settings.character) = (Some(o.chosen), "som".into()); shelf::find("som", None)? }
         Err(e) => return Err(e),
     };
+    if o.demo.is_none() { choices.saved = Some(choices.kept()); }
     let (mut watch, mut watched) = (watch::Watch::new(file), 0.0);
     let mut room = room(&character);
     let pixels = |room: &paw_core::rig::Room, scale: f32| ((room.w * scale).ceil() as usize, (room.h * scale).ceil() as usize);
@@ -281,6 +289,8 @@ fn run(o: Options) -> Result<(), String> {
     brain.screen = monitor::corners(first);
     if let Some(d) = o.demo { for _ in 0..(d.head_start() * 60.0) as u32 { brain.tick(1.0 / 60.0, first); } }
 
+    // Where nothing can be kept it would be the first time for ever.
+    if first_time && choices.kept().save().is_ok() { open_panel(true); }
     let (start, mut last, mut pace) = (Instant::now(), 0.0f64, Pace::default());
     let (mut seen, mut period, mut checked): (Option<Frame>, f64, f64) = (None, monitor::refresh(first), 0.0);
     let (mut due, mut acted) = (0.0f64, 0u32);
@@ -289,7 +299,7 @@ fn run(o: Options) -> Result<(), String> {
     let mut applied = Settings { pointer: Pointer::Arrow, hide_from_screenshots: false, ..choices.settings.clone() };
     let (mut ticks, mut draws, mut late) = (0u32, 0u32, 0u32);
     loop {
-        if !messages(&mut tray, &arrow, &mut keys, &mut choices) { break; }
+        if !messages(&mut tray, &arrow, &mut keys, &mut choices, start.elapsed().as_secs_f64()) { break; }
         let now = start.elapsed().as_secs_f64();
         if now > o.seconds { break; }
 
@@ -324,14 +334,17 @@ fn run(o: Options) -> Result<(), String> {
 
         // Out of the way: nothing to draw, and the mouse need not wake it.
         if now - looked > 0.45 { (looked, full) = (now, choices.settings.hide_on_full_screen && o.demo.is_none() && monitor::is_full(mouse.position())); }
-        if away != (choices.paused || full) {
+        if away != (choices.resting() || full) {
             away = !away;
-            if away { window.hide(); } else { Mouse::listen(window.hwnd); brain.press(false); (seen, pressed) = (None, None); }
+            if away { window.hide(); } else {
+                // Called for by a slider it has to be there at once, not on its way from where it was left.
+                if choices.trying.is_some() { brain = new_brain(mouse.position() + v2(-27.0, 5.5) * scale, scale, &character, &choices.settings); }
+                Mouse::listen(window.hwnd); brain.press(false); (seen, pressed) = (None, None); }
         }
         if away {
             mouse.stop();
             mouse.drain(|_| {}); // what had queued up before would wake it at once, for ever
-            if choices.paused { wait(timer, 3600.0, QS_ALLINPUT) } else { wait(timer, 0.5, QS_ALLINPUT) }
+            if choices.resting() && choices.trying.is_none() { wait(timer, 3600.0, QS_ALLINPUT) } else { wait(timer, 0.5, QS_ALLINPUT) }
             last = start.elapsed().as_secs_f64();
             continue;
         }
@@ -340,6 +353,8 @@ fn run(o: Options) -> Result<(), String> {
         let mut busy = mouse.drain(|e| events.push(e)) && o.demo.is_none();
         match o.demo {
             Some(d) => acted = d.act(now, acted, &mut brain),
+            // The hand is on a slider. Jumping at it now, the pet would hide how large it is.
+            None if choices.trying.is_some() => { brain.press(false); pressed = None; }
             None => for e in events {
                 match e {
                     Event::Click(b) => { brain.click(b); if b == paw_core::brain::Button::Left { brain.press(true); pressed = Some(now); } }
@@ -401,6 +416,8 @@ fn run(o: Options) -> Result<(), String> {
         wait(timer, (due - start.elapsed().as_secs_f64()).max(0.0005), if next.wake_on_mouse { QS_ALLINPUT } else { QS_ALLINPUT & !QS_RAWINPUT });
     }
     mouse.stop();
+    // Without the pet the window has nothing left to set.
+    if o.demo.is_none() { link::send(link::PANEL, &Note::Quit); }
     if o.demo.is_some() {
         // Only seen when the output is sent to a file, as tools/measure.ps1 does.
         let secs = start.elapsed().as_secs_f64();
@@ -412,16 +429,72 @@ fn run(o: Options) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// All tests here share one file, next to the test program.
+    static FILE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    fn some() -> Choices { Choices { settings: Settings::default(), paused: false, shelf: shelf::list(None), rolled: false, missing: None, saved: Some(Settings::default()), trying: None, told: None, quit: false } }
+    fn file() -> PathBuf { env::current_exe().unwrap().with_file_name("config.toml") }
+    fn sized(size: u32) -> Settings { Settings { size, ..Settings::default() } }
+
     #[test]
     fn one_that_only_stands_in_is_not_kept() {
-        let mut c = Choices { settings: Settings::default(), paused: false, shelf: shelf::list(None), rolled: false, missing: Some("mine-7".into()) };
-        let file = env::current_exe().unwrap().with_file_name("config.toml");
-        c.pick(settings::SIZE);
+        let _one = FILE.lock().unwrap();
+        let mut c = Choices { missing: Some("mine-7".into()), saved: Some(Settings { character: "mine-7".into(), ..Settings::default() }), ..some() };
+        c.settle(0.0);
+        assert!(!file().exists(), "nothing was chosen");
+        c.heed(Note::Set { settings: sized(96), fresh: false }, 0.0);
+        c.settle(0.0);
         let first = Settings::load().unwrap();
         assert!(first.character == "mine-7" && first.size == 96 && c.settings.character == "som");
         c.pick(settings::CHARACTER); // now it is chosen
+        c.settle(0.0);
         let then = Settings::load();
-        std::fs::remove_file(file).unwrap();
-        assert_eq!(then.unwrap(), Settings { size: 96, ..Settings::default() });
+        std::fs::remove_file(file()).unwrap();
+        assert_eq!(then.unwrap(), sized(96));
+    }
+    #[test]
+    fn a_slider_is_kept_when_it_is_let_go_and_not_before() {
+        let _one = FILE.lock().unwrap();
+        let mut c = some();
+        for (i, size) in [130, 150, 190].into_iter().enumerate() { c.heed(Note::Try { settings: sized(size), knob: Knob::Size }, i as f64); c.settle(i as f64 + 0.1); assert!(c.settings.size == size && !file().exists()); }
+        c.heed(Note::Set { settings: sized(190), fresh: false }, 3.0);
+        c.settle(3.0);
+        let kept = Settings::load();
+        std::fs::remove_file(file()).unwrap();
+        assert_eq!(kept.unwrap(), sized(190));
+        c.settle(4.0);
+        assert!(!file().exists(), "it was written again for nothing");
+    }
+    #[test]
+    fn a_slider_ends_by_itself_when_the_window_has_gone() {
+        let _one = FILE.lock().unwrap();
+        let mut c = some();
+        c.heed(Note::Try { settings: sized(200), knob: Knob::Size }, 10.0);
+        c.settle(10.0 + SILENT - 0.1);
+        assert!(c.trying.is_some());
+        c.settle(10.0 + SILENT + 0.1);
+        let kept = Settings::load();
+        std::fs::remove_file(file()).unwrap();
+        assert!(c.trying.is_none() && kept.unwrap().size == 200);
+    }
+    #[test]
+    fn on_a_break_it_comes_out_only_for_its_size_and_opacity() {
+        let mut c = Choices { paused: true, saved: None, ..some() };
+        assert!(c.resting());
+        for (knob, out) in [(Knob::Size, true), (Knob::Opacity, true), (Knob::Speed, false)] { c.heed(Note::Try { settings: sized(140), knob }, 0.0); assert_eq!(c.resting(), !out, "{knob:?}"); }
+        c.heed(Note::Set { settings: sized(140), fresh: false }, 0.0);
+        assert!(c.resting() && c.paused);
+        c.heed(Note::Pause(false), 0.0);
+        assert!(!c.resting());
+    }
+    #[test]
+    fn every_entry_of_the_menu_does_its_own_thing() {
+        let mut c = Choices { saved: None, ..some() };
+        c.pick(settings::CHARACTER + 2);
+        assert_eq!(c.settings, Settings { character: "muek".into(), ..Settings::default() });
+        for nothing in [0, 2, 999, settings::CHARACTER + 500] { c.pick(nothing); }
+        assert!(c.settings.character == "muek" && !c.paused && !c.quit);
+        c.pick(settings::PAUSE);
+        c.pick(settings::QUIT);
+        assert!(c.paused && c.quit);
     }
 }

@@ -3,6 +3,7 @@
 # tools/characters.ps1 [-Dir target\work\release] [-Out out\characters.png]
 param([string]$Dir = 'target\work\release', [string]$Out = 'out/characters.png')
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'tell.ps1')
 $Dir = (Resolve-Path $Dir).Path; $folder = Join-Path $Dir 'characters'; $cfg = Join-Path $Dir 'config.toml'
 if (Test-Path $folder) { throw "$folder exists" }; if (Test-Path $cfg) { throw "$cfg exists" }
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -29,7 +30,7 @@ function Look { $r = New-Object C+R; [void][C]::GetWindowRect($h, [ref]$r); $b =
 function Check($what, $ok, $more) { if (-not $ok) { $script:bad++ }; '{0}  {1}  {2}' -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $what, $more }
 function Animal($base) { [IO.File]::WriteAllText("$Dir\draft.toml", "format = 1`nid = `"probe`"`nname = `"Probe`"`n[coat]`nbase = `"$base`"`nbelly = `"$base`"`n[ears]`nshape = `"long`"`n") }
 try {
-    $p = Start-Process "$Dir\pawsomepointer.exe" -PassThru; [void]$p.Handle; Rest 1500
+    Not-First $Dir; $p = Start-Process "$Dir\pawsomepointer.exe" -PassThru; [void]$p.Handle; Rest 1500
     $h = [C]::FindWindowW('PawsomePointer', 'PawsomePointer'); $id = 0; $t = [C]::GetWindowThreadProcessId($h, [ref]$id)
     New-Item -ItemType Directory $folder | Out-Null; Animal '#D03030'; $said = & "$Dir\paw-studio.exe" install "$Dir\draft.toml"; $said
     [void][C]::PostThreadMessageW($t, 0x8005, [IntPtr]::Zero, [IntPtr]::Zero); Rest 700; [void][C]::PostMessageW($h, 0x1F, [IntPtr]::Zero, [IntPtr]::Zero); Rest 300   # opening the menu reads the folder

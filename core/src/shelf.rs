@@ -19,6 +19,15 @@ pub const BUILT_IN: [(&str, &str); 12] = [
     ("plathu", include_str!("../../characters/plathu.toml")),
 ];
 
+/// The kinds of animals that come with the program, each in the order they stand in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind { Cat, Dog, Rabbit, Wild }
+pub const KINDS: [(Kind, &[&str]); 4] = [(Kind::Cat, &["som", "mek", "muek", "pearl"]), (Kind::Dog, &["kuki", "khaofang"]), (Kind::Rabbit, &["pui"]), (Kind::Wild, &["carrot", "koko", "salapao", "obchoei", "plathu"])];
+/// What kind an animal of the program is, and its place among all of them. None for one that somebody added.
+pub fn kind(id: &str) -> Option<(Kind, usize)> {
+    KINDS.iter().flat_map(|(k, ids)| ids.iter().map(move |i| (*k, *i))).enumerate().find(|(_, (_, i))| *i == id).map(|(n, (k, _))| (k, n))
+}
+
 /// One place on the shelf. A file with a mistake in it stays visible, with the reason.
 #[derive(Debug)]
 pub enum Item { Good { id: String, name: String, name_en: String, file: Option<PathBuf> }, Bad { file: PathBuf, why: String } }
@@ -69,14 +78,20 @@ pub fn list(folder: Option<&Path>) -> Vec<Item> {
     all
 }
 
+/// The character in a place on the shelf.
+pub fn take(item: &Item) -> Result<Character, String> {
+    match item {
+        Item::Good { file: Some(f), .. } => read(f),
+        Item::Good { id, .. } => BUILT_IN.iter().find(|b| b.0 == id).and_then(|b| Character::parse(b.1).ok()).ok_or_else(|| id.clone()),
+        Item::Bad { why, .. } => Err(why.clone()),
+    }
+}
+
 /// The character with this id, and its file if it is not the one inside the program.
 pub fn find(id: &str, folder: Option<&Path>) -> Result<(Character, Option<PathBuf>), String> {
     let all = list(folder);
     for i in &all { if let Item::Good { id: found, file, .. } = i { if found == id {
-        return match file {
-            Some(f) => read(f).map(|c| (c, Some(f.clone()))),
-            None => BUILT_IN.iter().find(|b| b.0 == id).and_then(|b| Character::parse(b.1).ok()).map(|c| (c, None)).ok_or_else(|| id.to_string()),
-        };
+        return take(i).map(|c| (c, file.clone()));
     } } }
     for i in all { if let Item::Bad { file, why } = i { if file.file_stem().is_some_and(|s| s == id) { return Err(format!("{}:\n{why}", file.display())); } } }
     Err(format!("{id}: no such character"))

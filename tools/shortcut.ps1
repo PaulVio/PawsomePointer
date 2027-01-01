@@ -3,6 +3,7 @@
 # tools/shortcut.ps1 [-Exe target\work\release\pawsomepointer.exe]
 param([string]$Exe = 'target\work\release\pawsomepointer.exe')
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'tell.ps1')
 $Dir = Join-Path ([IO.Path]::GetFullPath($env:TEMP)) "paw-shortcut-$PID"; $cfg = "$Dir\config.toml"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @'
@@ -48,13 +49,14 @@ function Press($key) { [M]::Press([byte][char]$key); Rest 600 }
 function Start-Cat { $script:p = Start-Process "$Dir\pawsomepointer.exe" -WorkingDirectory $env:windir -PassThru; [void]$p.Handle; Rest 1500; $script:h = [M]::FindWindowW('PawsomePointer', 'PawsomePointer'); $id = 0; $script:t = [M]::GetWindowThreadProcessId($h, [ref]$id); $form.Activate(); Rest 200 }
 function Stop-Cat { [void][M]::PostMessageW($h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero); if (-not $p.WaitForExit(5000)) { $p.Kill() } }
 function Pick($n) { [void][M]::PostThreadMessageW($t, 0x8003, [IntPtr]$n, [IntPtr]::Zero); Rest 600 }
+function Have($what) { Tell $cfg $what; Rest 600 }
 function Close-Menu { [void][M]::PostMessageW($h, 0x1F, [IntPtr]::Zero, [IntPtr]::Zero); Rest 400 }
 $all = 0x4007   # Ctrl, Alt, Shift, and no repeating
 try {
-    New-Item -ItemType Directory $Dir | Out-Null; Copy-Item $Exe "$Dir\pawsomepointer.exe"
+    New-Item -ItemType Directory $Dir | Out-Null; Copy-Item $Exe "$Dir\pawsomepointer.exe"; Not-First $Dir
     foreach ($k in 'P', 'M', 'K', 'J') { if ([M]::RegisterHotKey([IntPtr]::Zero, 9, $all, [byte][char]$k)) { [void][M]::UnregisterHotKey([IntPtr]::Zero, 9) } else { throw "some program here has Ctrl+Alt+Shift+$k already" } }
     Start-Cat; $before = [M]::GetForegroundWindow()
-    Press P; Check 'the keys open the menu' (Shown); $s = [M]::Read([M]::FindWindowW('#32768', $null)); Check 'which shows them as chosen' ($s -match '\* Ctrl\+Alt\+Shift\+P\n')
+    Press P; Check 'the keys open the menu' (Shown); $s = [M]::Read([M]::FindWindowW('#32768', $null)); Check 'the short one' (@($s -split "`n" | Where-Object { $_ -match '^(  |\* |- )\S' }).Count -eq 5) (($s -split "`n" | Where-Object { $_ -match '^(  |\* |- )\S' }) -join ' |')
     Press P; Check 'and close it again' (-not (Shown)); Check 'the program in front gets the keyboard back' ([M]::GetForegroundWindow() -eq $before)
     $other = New-Object System.Windows.Forms.Form; $other.FormBorderStyle = 'None'; $other.StartPosition = 'Manual'; $other.ShowInTaskbar = $false; $other.BackColor = 'LightGray'; $other.TopMost = $true
     $other.SetBounds($area.X + 100, $area.Y + 100, 150, 150); $other.Show($form); $form.Activate(); Rest 300; $at = [System.Windows.Forms.Cursor]::Position
@@ -70,16 +72,15 @@ try {
         if ($rests) { $p.Refresh(); $c0 = $p.TotalProcessorTime; Rest 500; $p.Refresh(); $used = ($p.TotalProcessorTime - $c0).TotalMilliseconds; Check 'and it rests on after that' ($used -lt 50) "$used ms of CPU in 500 ms"; Pick 4 }
     }
     $other.Close(); [System.Windows.Forms.Cursor]::Position = $at; $form.Activate(); Rest 300
-    Pick 502; $paw = [M]::Pointer(); Press P; $open = Shown; [void][M]::SystemParametersInfoW(0x57, 0, [IntPtr]::Zero, 0); [void][M]::SendMessageW($h, 0x1A, [IntPtr]0x57, [IntPtr]::Zero); Rest 300; $lost = [M]::Pointer(); Press P; Rest 300
-    Check 'pointers loaded anew while the menu is open: the paw comes back after it' ($open -and $paw -eq 'paw' -and [M]::Pointer() -eq 'paw') "$paw, $lost, $([M]::Pointer())"; Pick 500
+    Have @{ pointer = '"paw"' }; $paw = [M]::Pointer(); Press P; $open = Shown; [void][M]::SystemParametersInfoW(0x57, 0, [IntPtr]::Zero, 0); [void][M]::SendMessageW($h, 0x1A, [IntPtr]0x57, [IntPtr]::Zero); Rest 300; $lost = [M]::Pointer(); Press P; Rest 300
+    Check 'pointers loaded anew while the menu is open: the paw comes back after it' ($open -and $paw -eq 'paw' -and [M]::Pointer() -eq 'paw') "$paw, $lost, $([M]::Pointer())"; Have @{ pointer = '"arrow"' }
     Pick 4; Press P; Check 'also while the cat is hidden or resting' (Shown); Press P; Pick 4
-    Pick 702; Press P; Check 'the old ones no longer do' (-not (Shown)); Press K; Check 'other keys can be chosen' (Shown); Press K
+    Have @{ menu_key = '"ctrl+alt+shift+k"' }; Press P; Check 'the old ones no longer do' (-not (Shown)); Press K; Check 'other keys can be chosen' (Shown); Press K
     Check 'and are kept' ([IO.File]::ReadAllText($cfg) -match 'menu_key = "ctrl\+alt\+shift\+k"')
-    Pick 704; Press K; Check 'or none at all' (-not (Shown)); Pick 700; Stop-Cat
+    Have @{ menu_key = '"off"' }; Press K; Check 'or none at all' (-not (Shown)); Have @{ menu_key = '"ctrl+alt+shift+p"' }; Stop-Cat
     [void][M]::RegisterHotKey([IntPtr]::Zero, 9, $all, 0x50)   # now this script is another program that has them
     Start-Cat; Press P; Check 'taken by another program: those do nothing' (-not (Shown))
-    Press M; Check 'and spare ones work' (Shown); $s = [M]::Read([M]::FindWindowW('#32768', $null)); Press M; ($s -split "`n" | Where-Object { $_ -match 'Ctrl' })
-    Check 'the menu tells so' ($s -match '\* Ctrl\+Alt\+Shift\+P \(' -and $s -match '  Ctrl\+Alt\+Shift\+M \(')
+    Press M; Check 'and spare ones work' (Shown); Press M
     Check 'the choice itself stays' ([IO.File]::ReadAllText($cfg) -match 'menu_key = "ctrl\+alt\+shift\+p"')
     [void][M]::UnregisterHotKey([IntPtr]::Zero, 9); Press M; Press M; Rest 600; if (Shown) { Close-Menu }
     Press P; Check 'free again: the chosen ones come back' (Shown); Press P

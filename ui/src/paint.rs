@@ -13,7 +13,7 @@ impl Ink {
         let (a, b) = (self.parts(), o.parts());
         Ink((0..4).fold(0, |v, i| v << 8 | (a[i] + (b[i] - a[i]) * t).round() as u32))
     }
-    pub fn clear(self, alpha: f32) -> Ink { Ink(self.0 & 0xFF_FFFF | ((self.0 >> 24) as f32 * alpha).round() as u32 * 0x100_0000) }
+    pub fn clear(self, alpha: f32) -> Ink { Ink(self.0 & 0xFF_FFFF | (((self.0 >> 24) as f32 * alpha).round() as u32) << 24) }
 }
 
 /// A picture with premultiplied pixels, the top row first. `foot` is the spot in it that is put where the picture is wanted.
@@ -185,10 +185,10 @@ fn edge(table: &mut [f32], w: usize, h: usize, a: V2, b: V2) {
             let inside = |x: f32| { let t = (x - l).clamp(0.0, r - l); (0.5 * t * t + (x - r).max(0.0) * (r - l)) * s };
             let mut before = 0.0;
             let mut sum = 0.0;
-            for i in first..(last + 1).min(w) {
+            for (i, cell) in row.iter_mut().enumerate().take(last + 1).skip(first) {
                 let upto = inside((i + 1) as f32);
                 let here = upto - before;
-                row[i] += d * (here - sum);
+                *cell += d * (here - sum);
                 (before, sum) = (upto, here);
             }
         }

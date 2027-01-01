@@ -52,6 +52,7 @@ impl Path {
         out
     }
     fn add(&mut self, first: V2, p: V2) { match self.lines.last_mut() { Some((l, false)) => l.push(p), _ => self.lines.push((vec![first, p], false)) } }
+    #[allow(clippy::too_many_arguments)]
     fn arc(&mut self, first: V2, a: V2, b: V2, rx: f32, ry: f32, large: bool, sweep: bool) {
         // On a circle of radius 1 it is only a question of where the middle is.
         let (p, q) = (v2(a.x / rx, a.y / ry), v2(b.x / rx, b.y / ry));

@@ -127,6 +127,7 @@ name = "pawsomepointer"
 version = "0.1.0"
 dependencies = [
  "paw-core",
+ "paw-ui",
  "serde",
  "toml",
  "windows-sys",

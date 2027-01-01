@@ -15,6 +15,17 @@ struct Word { cover: Vec<[u8; 3]>, w: usize, left: i32, rise: i32, wide: i32 }
 pub struct Words { dc: HDC, zoom: f32, fonts: HashMap<(i32, i32, bool), HFONT>, seen: HashMap<(String, i32, i32), Rc<Word>> }
 
 fn is_thai(text: &str) -> bool { text.chars().any(|c| ('\u{e00}'..='\u{e7f}').contains(&c)) }
+/// Cut where Thai letters begin or end, because each of the two fonts looks heavier in the letters of the other. A space stays with what is before it.
+fn runs(text: &str) -> Vec<&str> {
+    let (mut out, mut from, mut thai) = (vec![], 0, None);
+    for (i, c) in text.char_indices().filter(|(_, c)| *c != ' ') {
+        let now = ('\u{e00}'..='\u{e7f}').contains(&c);
+        if thai.is_some_and(|t| t != now) { out.push(&text[from..i]); from = i; }
+        thai = Some(now);
+    }
+    out.push(&text[from..]);
+    out
+}
 
 impl Words {
     pub fn new(zoom: f32) -> Words {
@@ -33,7 +44,7 @@ impl Words {
         let font = *self.fonts.entry((high, weight, thai)).or_insert_with(|| {
             let (face, weight) = if thai { (w!("Leelawadee UI"), if weight >= STRONG { BOLD } else { PLAIN }) } else if weight == STRONG { (w!("Segoe UI Semibold"), STRONG) } else { (w!("Segoe UI"), weight) };
             // SAFETY: the name ends in zero.
-            unsafe { CreateFontW(-high, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET as u32, OUT_TT_PRECIS as u32, CLIP_DEFAULT_PRECIS as u32, CLEARTYPE_NATURAL_QUALITY as u32, FF_SWISS as u32, face) }
+            unsafe { CreateFontW(-high, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET as u32, OUT_TT_PRECIS as u32, CLIP_DEFAULT_PRECIS as u32, CLEARTYPE_NATURAL_QUALITY, FF_SWISS as u32, face) }
         });
         let letters: Vec<u16> = text.encode_utf16().collect();
         // SAFETY: lengths go along with their pointers, and the picture has w * h pixels and is freed again.
@@ -66,14 +77,15 @@ impl Words {
     }
 
     /// How wide it is, in points.
-    pub fn wide(&mut self, text: &str, size: f32, weight: i32) -> f32 { self.word(text, size, weight).wide as f32 / self.zoom }
+    pub fn wide(&mut self, text: &str, size: f32, weight: i32) -> f32 { runs(text).into_iter().map(|t| self.word(t, size, weight).wide).sum::<i32>() as f32 / self.zoom }
 
     /// Writes it from `x` on, its capital letters centred on `y`. `part`: how much of its width lies to the left of `x`, so 0.5 centres it.
     #[allow(clippy::too_many_arguments)]
     pub fn write(&mut self, c: &mut Canvas, text: &str, x: f32, y: f32, part: f32, size: f32, weight: i32, ink: Ink) {
-        let w = self.word(text, size, weight);
-        let (x, y) = ((x * self.zoom - w.wide as f32 * part).round() as i32, ((y + size * 0.355) * self.zoom).round() as i32);
-        if w.w > 0 { c.cover(x - w.left, y - w.rise, w.w, &w.cover, ink); }
+        let words: Vec<_> = runs(text).into_iter().map(|t| self.word(t, size, weight)).collect();
+        let wide: i32 = words.iter().map(|w| w.wide).sum();
+        let (mut x, y) = ((x * self.zoom - wide as f32 * part).round() as i32, ((y + size * 0.355) * self.zoom).round() as i32);
+        for w in words { if w.w > 0 { c.cover(x - w.left, y - w.rise, w.w, &w.cover, ink); } x += w.wide; }
     }
 
     /// As much of it as fits into `room`, with an ellipsis if something is missing.
@@ -88,6 +100,13 @@ impl Drop for Words { fn drop(&mut self) { unsafe { DeleteDC(self.dc); for f in 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_text_is_cut_where_the_letters_change() {
+        assert_eq!(runs("เปิดพร้อม Windows"), ["เปิดพร้อม ", "Windows"]);
+        assert_eq!(runs("ขนาด 200%"), ["ขนาด ", "200%"]);
+        for whole in ["Take a break", "ปิดได้เลย เปิดใหม่", "", " "] { assert_eq!(runs(whole), [whole]); }
+        assert_eq!(runs("a ก b").concat(), "a ก b");
+    }
     use crate::control::rect;
     /// The box of everything light, in points.
     fn written(zoom: f32, text: &str, part: f32) -> (f32, f32, f32, f32) {

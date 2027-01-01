@@ -1,4 +1,4 @@
-use paw_core::shelf::{added, find, folder, install, keep, list, roll, Item, BUILT_IN, RANDOM};
+use paw_core::shelf::{added, find, folder, install, keep, list, roll, kind, take, Item, Kind, BUILT_IN, RANDOM};
 use std::{env, fs, path::{Path, PathBuf}};
 
 /// A folder of its own for each test, gone afterwards.
@@ -10,6 +10,23 @@ impl Drop for Temp { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
 
 fn text(id: &str, name: &str) -> String { format!("format = 1\nid = \"{id}\"\nname = \"{name}\"\n") }
 fn ids(folder: Option<&Path>) -> Vec<String> { list(folder).iter().filter_map(|i| match i { Item::Good { id, .. } => Some(id.clone()), _ => None }).collect() }
+
+#[test]
+fn every_animal_of_the_program_has_a_kind_and_no_other_has() {
+    let mut places: Vec<usize> = BUILT_IN.iter().map(|b| kind(b.0).unwrap_or_else(|| panic!("{}: no kind", b.0)).1).collect();
+    places.sort();
+    assert_eq!(places, (0..BUILT_IN.len()).collect::<Vec<_>>());
+    assert!(kind("pui").unwrap().0 == Kind::Rabbit && kind("mine-1").is_none() && kind(RANDOM).is_none());
+}
+#[test]
+fn whatever_stands_on_the_shelf_can_be_taken() {
+    let t = Temp::new("take");
+    fs::write(t.0.join("a.toml"), text("abe", "Abe")).unwrap();
+    fs::write(t.0.join("b.toml"), "format = nonsense").unwrap();
+    let all = list(Some(&t.0));
+    for i in &all { match i { Item::Good { id, .. } => assert_eq!(take(i).unwrap().id, *id), Item::Bad { .. } => assert!(!take(i).unwrap_err().is_empty()) } }
+    assert_eq!(all.len(), BUILT_IN.len() + 2);
+}
 
 #[test]
 fn without_a_folder_there_are_the_built_in_ones() {

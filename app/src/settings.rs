@@ -1,20 +1,35 @@
 //! What the user has chosen, kept in config.toml next to the exe.
-use crate::shortcut::{Key, KEYS};
+use crate::shortcut::Key;
 use serde::Deserialize;
 use std::{env, fs, io::ErrorKind, path::PathBuf};
 use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
 
-/// What the menu offers.
-pub const SIZES: [u32; 5] = [96, 112, 128, 160, 200];
-pub const OPACITIES: [u32; 4] = [100, 80, 60, 40];
-pub const POINTERS: [Pointer; 3] = [Pointer::Arrow, Pointer::Dot, Pointer::Paw];
-pub const LANGUAGES: [Language; 2] = [Language::English, Language::Thai];
-pub const SPEEDS: [Speed; 3] = [Speed::Calm, Speed::Normal, Speed::Eager];
+/// What the sliders offer, in pixels and in %. The file may ask for more.
+pub const SIZES: (u32, u32) = (64, 256);
+pub const USUAL_SIZE: u32 = 128;
+pub const OPACITIES: (u32, u32) = (20, 100);
 
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Speed { Calm, Normal, Eager }
-impl Speed { pub fn eager(self) -> f32 { match self { Speed::Calm => 0.55, Speed::Normal => 1.0, Speed::Eager => 1.8 } } }
+/// How eagerly it follows, 0 to 100. In the file the ends and the middle have names.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Speed(pub u32);
+const SPEEDS: [(&str, u32); 3] = [("calm", 0), ("normal", 50), ("eager", 100)];
+impl Speed {
+    pub const NORMAL: Speed = Speed(50);
+    /// How many times as eager as usual.
+    pub fn eager(self) -> f32 { let t = (self.0 as f32 - 50.0) / 50.0; if t < 0.0 { 0.55f32.powf(-t) } else { 1.8f32.powf(t) } }
+}
+impl<'de> Deserialize<'de> for Speed {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Speed, D::Error> {
+        struct Look;
+        impl serde::de::Visitor<'_> for Look {
+            type Value = Speed;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { f.write_str("calm, normal, eager or a number from 0 to 100") }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Speed, E> { SPEEDS.iter().find(|s| s.0 == v).map(|s| Speed(s.1)).ok_or_else(|| E::invalid_value(serde::de::Unexpected::Str(v), &self)) }
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Speed, E> { u32::try_from(v).ok().filter(|v| *v <= 100).map(Speed).ok_or_else(|| E::invalid_value(serde::de::Unexpected::Signed(v), &self)) }
+        }
+        d.deserialize_any(Look)
+    }
+}
 
 /// What the arrow looks like.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
@@ -40,69 +55,41 @@ pub struct Settings {
 }
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { character: "som".into(), size: 128, speed: Speed::Normal, opacity: 100, pointer: Pointer::Arrow, language: Language::English, menu_key: Key::P, dot: None, fade_when_typing: true, hide_on_full_screen: false, hide_from_screenshots: false }
+        Settings { character: "som".into(), size: 128, speed: Speed::NORMAL, opacity: 100, pointer: Pointer::Arrow, language: Language::English, menu_key: Key::P, dot: None, fade_when_typing: true, hide_on_full_screen: false, hide_from_screenshots: false }
     }
 }
 
-/// Numbers of the entries in the menu. Those of a list have the place in the list added.
+/// Numbers of the entries in the menu. The characters have their place in the list added.
 pub const QUIT: usize = 1;
 pub const PAUSE: usize = 4;
-pub const TYPING: usize = 5;
-pub const FULL_SCREEN: usize = 6;
-pub const SCREENSHOTS: usize = 7;
-pub const STARTUP: usize = 8;
 pub const ROLL: usize = 9;
 pub const KEEP: usize = 10;
-pub const SIZE: usize = 200;
-pub const SPEED: usize = 300;
-pub const OPACITY: usize = 400;
-pub const POINTER: usize = 500;
-pub const LANGUAGE: usize = 600;
-pub const MENU_KEY: usize = 700;
-/// The last two lists, because nobody knows how long they get. Both count the characters in the same way.
+pub const WINDOW: usize = 11;
+/// The last one, because nobody knows how many there will be.
 pub const CHARACTER: usize = 1000;
-pub const REMOVE: usize = 20000;
 
 impl Settings {
-    /// Takes over what was picked in the menu. `shelf` has the ids of the characters in the order of the menu.
-    pub fn pick(&mut self, entry: usize, shelf: &[String]) {
-        match entry {
-            TYPING => self.fade_when_typing ^= true,
-            FULL_SCREEN => self.hide_on_full_screen ^= true,
-            SCREENSHOTS => self.hide_from_screenshots ^= true,
-            _ => {
-                if let Some(c) = entry.checked_sub(CHARACTER).filter(|i| i + CHARACTER < REMOVE).and_then(|i| shelf.get(i)) { self.character = c.clone(); }
-                if let Some(&s) = entry.checked_sub(SIZE).and_then(|i| SIZES.get(i)) { self.size = s; }
-                if let Some(&s) = entry.checked_sub(SPEED).and_then(|i| SPEEDS.get(i)) { self.speed = s; }
-                if let Some(&p) = entry.checked_sub(POINTER).and_then(|i| POINTERS.get(i)) { self.pointer = p; }
-                if let Some(&l) = entry.checked_sub(LANGUAGE).and_then(|i| LANGUAGES.get(i)) { self.language = l; }
-                if let Some(&k) = entry.checked_sub(MENU_KEY).and_then(|i| KEYS.get(i)) { self.menu_key = k; }
-                if let Some(&o) = entry.checked_sub(OPACITY).and_then(|i| OPACITIES.get(i)) { self.opacity = o; }
-            }
-        }
-    }
-
-    fn parse(text: &str) -> Result<Settings, String> {
+    pub fn parse(text: &str) -> Result<Settings, String> {
         let mut s: Settings = toml::from_str(text).map_err(|e| e.to_string())?;
         if s.dot.take() == Some(true) && s.pointer == Pointer::Arrow { s.pointer = Pointer::Dot; }
         if !(48..=400).contains(&s.size) { return Err("size: 48 to 400".into()); }
         if !(20..=100).contains(&s.opacity) { return Err("opacity: 20 to 100".into()); }
         Ok(s)
     }
-    fn text(&self) -> String {
+    pub fn text(&self) -> String {
         let name = self.character.replace('\\', "\\\\").replace('"', "\\\"");
-        let speed = match self.speed { Speed::Calm => "calm", Speed::Normal => "normal", Speed::Eager => "eager" };
+        let speed = SPEEDS.iter().find(|s| s.1 == self.speed.0).map_or(self.speed.0.to_string(), |s| format!("\"{}\"", s.0));
         let pointer = match self.pointer { Pointer::Arrow => "arrow", Pointer::Dot => "dot", Pointer::Paw => "paw" };
         let language = self.language.say("thai", "english");
         let menu_key = self.menu_key.name().to_lowercase();
         let t = |thai, english| self.language.say(thai, english);
         // Each note stands above its line.
         [
-            (t("แก้เองได้ตอนปิด PawsomePointer แล้ว เพราะเมนูจะเขียนไฟล์นี้ใหม่ทั้งไฟล์\n# id ของตัวละคร เช่น som, mek, muek หรือที่อยู่ของไฟล์",
-                "Quit PawsomePointer before you change this file: the menu writes all of it anew\n# id of the character, such as som, mek, muek, or the place of a file"), format!("character = \"{name}\"")),
-            (t("ขนาดเป็นพิกเซลบนจอที่ไม่ขยาย (48 ถึง 400) ในเมนู: 96 เล็กมาก, 112 เล็ก, 128 กลาง, 160 ใหญ่, 200 ใหญ่มาก",
-                "size in pixels on a screen that is not scaled (48 to 400); in the menu: 96 extra small, 112 small, 128 medium, 160 large, 200 extra large"), format!("size = {}", self.size)),
-            (t("calm, normal หรือ eager", "calm, normal or eager"), format!("speed = \"{speed}\"")),
+            (t("แก้เองได้ตอนปิด PawsomePointer แล้ว เพราะหน้าต่างตั้งค่าจะเขียนไฟล์นี้ใหม่ทั้งไฟล์\n# id ของตัวละคร เช่น som, mek, muek หรือที่อยู่ของไฟล์",
+                "Quit PawsomePointer before you change this file: the settings window writes all of it anew\n# id of the character, such as som, mek, muek, or the place of a file"), format!("character = \"{name}\"")),
+            (t("ขนาดเป็นพิกเซลบนจอที่ไม่ขยาย (48 ถึง 400) ปกติ 128",
+                "size in pixels on a screen that is not scaled (48 to 400), usually 128"), format!("size = {}", self.size)),
+            (t("calm, normal, eager หรือตัวเลข 0 ถึง 100", "calm, normal, eager or a number from 0 to 100"), format!("speed = {speed}")),
             (t("ความทึบเป็น % (20 ถึง 100)", "opacity in % (20 to 100)"), format!("opacity = {}", self.opacity)),
             (t("arrow, dot หรือ paw", "arrow, dot or paw"), format!("pointer = \"{pointer}\"")),
             (t("thai หรือ english", "english or thai"), format!("language = \"{language}\"")),
@@ -112,6 +99,8 @@ impl Settings {
         ].map(|(note, line)| format!("# {note}\n{line}\n")).concat()
     }
 
+    /// Whether nothing has ever been kept here.
+    pub fn is_new() -> bool { Self::file().is_ok_and(|f| !f.exists()) }
     fn file() -> Result<PathBuf, String> { env::current_exe().map(|e| e.with_file_name("config.toml")).map_err(|e| e.to_string()) }
     pub fn load() -> Result<Settings, String> {
         let file = Self::file()?;
@@ -134,7 +123,7 @@ mod tests {
     #[test]
     fn it_starts_in_thai_only_where_windows_is_thai() {
         for (id, language) in [(0x041E, Language::Thai), (0x0409, Language::English), (0x0809, Language::English), (0x0411, Language::English), (0, Language::English)] { assert_eq!(Language::of(id), language, "{id:#06x}"); }
-        assert_eq!((Settings::default().language, LANGUAGES[0]), (Language::English, Language::English));
+        assert_eq!(Settings::default().language, Language::English);
     }
 
     #[test]
@@ -145,9 +134,10 @@ mod tests {
 
     #[test]
     fn choices_survive_a_restart() {
-        let other = Settings { character: r"D:\cats\new one's.toml".into(), size: 200, speed: Speed::Calm, opacity: 60, pointer: Pointer::Paw, language: Language::Thai, menu_key: Key::K, dot: None, fade_when_typing: false, hide_on_full_screen: true, hide_from_screenshots: true };
+        let other = Settings { character: r"D:\cats\new one's.toml".into(), size: 200, speed: Speed(0), opacity: 60, pointer: Pointer::Paw, language: Language::Thai, menu_key: Key::K, dot: None, fade_when_typing: false, hide_on_full_screen: true, hide_from_screenshots: true };
         let off = Settings { menu_key: Key::Off, ..Settings::default() };
-        for s in [Settings::default(), off, other] { assert_eq!(Settings::parse(&s.text()), Ok(s)); }
+        let between = Settings { speed: Speed(73), size: 171, opacity: 43, ..Settings::default() };
+        for s in [Settings::default(), off, between, other] { assert_eq!(Settings::parse(&s.text()), Ok(s)); }
     }
     #[test]
     fn a_file_from_an_earlier_version_still_works() {
@@ -156,28 +146,21 @@ mod tests {
         assert_eq!(Settings::parse("dot = true\npointer = \"paw\"").unwrap().pointer, Pointer::Paw);
     }
     #[test]
+    fn the_speeds_of_earlier_versions_are_as_they_were() {
+        for (name, eager) in [("calm", 0.55), ("normal", 1.0), ("eager", 1.8)] { assert!((Settings::parse(&format!("speed = \"{name}\"")).unwrap().speed.eager() - eager).abs() < 1e-6, "{name}"); }
+        let all: Vec<f32> = (0..=100).map(|n| Speed(n).eager()).collect();
+        assert!(all.windows(2).all(|w| w[0] < w[1]), "further to the right is always faster");
+    }
+    #[test]
     fn nothing_surprising_happens_unless_chosen() {
         let s = Settings::parse("").unwrap();
         assert!(s.pointer == Pointer::Arrow && !s.hide_on_full_screen && !s.hide_from_screenshots && s.opacity == 100);
     }
     #[test]
     fn a_mistake_is_named() {
-        for (bad, name) in [("dott = true", "dott"), ("dot = 5", "dot"), ("size = 5000", "size"), ("opacity = 0", "opacity"), ("speed = \"warp\"", "warp"), ("pointer = \"fish\"", "fish"), ("language = \"meow\"", "meow"), ("menu_key = \"win+l\"", "win+l")] {
+        for (bad, name) in [("dott = true", "dott"), ("dot = 5", "dot"), ("size = 5000", "size"), ("opacity = 0", "opacity"), ("speed = \"warp\"", "warp"), ("speed = 101", "101"), ("speed = -1", "-1"), ("pointer = \"fish\"", "fish"), ("language = \"meow\"", "meow"), ("menu_key = \"win+l\"", "win+l")] {
             let e = Settings::parse(bad).expect_err(bad);
             assert!(e.contains(name), "{e}");
         }
-    }
-    #[test]
-    fn every_entry_of_the_menu_changes_its_own_setting() {
-        let shelf: Vec<String> = ["som", "mek", "muek"].map(String::from).into_iter().chain((0..500).map(|n| format!("mine-{n}"))).collect();
-        let mut s = Settings::default();
-        for e in [POINTER + 2, LANGUAGE + 1, MENU_KEY + 3, TYPING, FULL_SCREEN, SCREENSHOTS, CHARACTER + 2, SIZE + 3, SPEED + 2, OPACITY + 1] { s.pick(e, &shelf); }
-        assert_eq!(s, Settings { character: "muek".into(), size: 160, speed: Speed::Eager, opacity: 80, pointer: Pointer::Paw, language: Language::Thai, menu_key: Key::J, dot: None, fade_when_typing: false, hide_on_full_screen: true, hide_from_screenshots: true });
-        for e in [POINTER, LANGUAGE, MENU_KEY, TYPING, FULL_SCREEN, SCREENSHOTS, CHARACTER, SIZE + 2, SPEED + 1, OPACITY] { s.pick(e, &shelf); }
-        assert_eq!(s, Settings::default());
-        for e in [0, QUIT, PAUSE, STARTUP, ROLL, KEEP, REMOVE, REMOVE + 5, POINTER + 3, LANGUAGE + 2, MENU_KEY + 5, CHARACTER + 503, SIZE + 5, SPEED + 3, OPACITY + 4, 999] { s.pick(e, &shelf); }
-        assert_eq!(s, Settings::default());
-        s.pick(CHARACTER + 502, &shelf);
-        assert_eq!(s, Settings { character: "mine-499".into(), ..Settings::default() }, "however many there are");
     }
 }

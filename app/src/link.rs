@@ -1,0 +1,137 @@
+//! What the pet and the window with the settings tell each other. They are two programs made from one file, so that the
+//! window costs nothing while it is closed. As long as there is a pet, only it writes config.toml.
+use crate::settings::Settings;
+use std::{ptr::null, sync::Mutex};
+use windows_sys::core::w;
+use windows_sys::Win32::Foundation::{HWND, LPARAM};
+use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
+use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+/// The names of the two windows, for Windows.
+pub const PET: *const u16 = w!("PawsomePointer");
+pub const PANEL: *const u16 = w!("PawsomePointerSettings");
+
+/// What a slider changes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Knob { Size, Opacity, Speed }
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Note {
+    // To the pet.
+    /// The window is open and wants to know how things are.
+    Hello,
+    /// Chosen. `fresh`: the animal has a new look under its old name.
+    Set { settings: Settings, fresh: bool },
+    /// A slider is being pulled: show it, and keep nothing yet. Comes again and again until the button is let go.
+    Try { settings: Settings, knob: Knob },
+    Pause(bool),
+    Quit,
+    // To the window.
+    State { settings: Settings, paused: bool },
+    Show,
+}
+
+/// Says that a message is one of ours, and of this version.
+const MARK: usize = 0x5057_0200;
+/// The settings are two thousand letters with all their notes. Whatever is much longer is not from us.
+const MOST: usize = 16 * 1024;
+
+impl Note {
+    fn write(&self) -> (usize, String) {
+        let (kind, text) = match self {
+            Note::Hello => (0, String::new()),
+            Note::Set { settings, fresh: false } => (1, settings.text()),
+            Note::Set { settings, fresh: true } => (2, settings.text()),
+            Note::Try { settings, knob } => (match knob { Knob::Size => 3, Knob::Opacity => 4, Knob::Speed => 5 }, settings.text()),
+            Note::Pause(false) => (6, String::new()),
+            Note::Pause(true) => (7, String::new()),
+            Note::Quit => (8, String::new()),
+            Note::State { settings, paused: false } => (9, settings.text()),
+            Note::State { settings, paused: true } => (10, settings.text()),
+            Note::Show => (11, String::new()),
+        };
+        (MARK | kind, text)
+    }
+    fn read(kind: usize, text: &[u8]) -> Option<Note> {
+        if kind & !0xFF != MARK || text.len() > MOST { return None; }
+        let settings = || Settings::parse(std::str::from_utf8(text).ok()?).ok();
+        Some(match kind & 0xFF {
+            0 => Note::Hello,
+            k @ (1 | 2) => Note::Set { settings: settings()?, fresh: k == 2 },
+            k @ 3..=5 => Note::Try { settings: settings()?, knob: [Knob::Size, Knob::Opacity, Knob::Speed][k - 3] },
+            k @ (6 | 7) => Note::Pause(k == 7),
+            8 => Note::Quit,
+            k @ (9 | 10) => Note::State { settings: settings()?, paused: k == 10 },
+            11 => Note::Show,
+            _ => return None,
+        })
+    }
+}
+
+/// The window of that name, if the other one is there.
+pub fn find(name: *const u16) -> Option<HWND> {
+    // SAFETY: the name ends in zero.
+    let hwnd = unsafe { FindWindowW(name, null()) };
+    (!hwnd.is_null()).then_some(hwnd)
+}
+
+/// Returns whether it has arrived.
+pub fn send(to: *const u16, note: &Note) -> bool {
+    let Some(hwnd) = find(to) else { return false };
+    let (kind, text) = note.write();
+    let data = COPYDATASTRUCT { dwData: kind, cbData: text.len() as u32, lpData: text.as_ptr() as *mut _ };
+    let mut answer = 0;
+    // SAFETY: the text outlives the call. One that hangs is not waited for.
+    unsafe { SendMessageTimeoutW(hwnd, WM_COPYDATA, 0, &raw const data as LPARAM, SMTO_ABORTIFHUNG, 500, &mut answer) != 0 && answer != 0 }
+}
+
+/// Notes that have come and not been read. A menu or a question may be open when they arrive.
+static MAIL: Mutex<Vec<Note>> = Mutex::new(vec![]);
+
+/// For WM_COPYDATA. Returns whether it was one of ours.
+///
+/// # Safety
+/// `data` has to be what came with that message.
+pub unsafe fn receive(data: LPARAM) -> bool {
+    let d = &*(data as *const COPYDATASTRUCT);
+    let text = if d.lpData.is_null() || d.cbData == 0 { &[][..] } else { std::slice::from_raw_parts(d.lpData.cast::<u8>(), d.cbData as usize) };
+    let Some(note) = Note::read(d.dwData, text) else { return false };
+    let mut mail = MAIL.lock().unwrap();
+    // Of a slider only the last place counts.
+    if let (Some(Note::Try { .. }), Note::Try { .. }) = (mail.last(), &note) { mail.pop(); }
+    mail.push(note);
+    true
+}
+pub fn mail() -> Vec<Note> { std::mem::take(&mut MAIL.lock().unwrap()) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::{Language, Speed};
+    fn some() -> Settings { Settings { character: r"D:\แมว\it's.toml".into(), size: 171, speed: Speed(73), opacity: 45, language: Language::Thai, ..Settings::default() } }
+    #[test]
+    fn every_note_arrives_as_it_was_sent() {
+        let s = some();
+        let all = [Note::Hello, Note::Set { settings: s.clone(), fresh: false }, Note::Set { settings: s.clone(), fresh: true }, Note::Try { settings: s.clone(), knob: Knob::Size }, Note::Try { settings: s.clone(), knob: Knob::Opacity },
+            Note::Try { settings: s.clone(), knob: Knob::Speed }, Note::Pause(true), Note::Pause(false), Note::Quit, Note::State { settings: s.clone(), paused: true }, Note::State { settings: s, paused: false }, Note::Show];
+        for n in all { let (kind, text) = n.write(); assert_eq!(Note::read(kind, text.as_bytes()), Some(n)); }
+    }
+    #[test]
+    fn whatever_else_arrives_is_left_alone() {
+        let (kind, text) = Note::Set { settings: some(), fresh: false }.write();
+        assert_eq!(Note::read(kind & 0xFF, text.as_bytes()), None, "from another program");
+        assert_eq!(Note::read(kind + 0x100, text.as_bytes()), None, "from another version");
+        assert_eq!(Note::read(MARK | 99, b""), None);
+        assert_eq!(Note::read(kind, b"size = 9999"), None, "a size there is not");
+        assert_eq!(Note::read(kind, b"size = \xff"), None, "no text at all");
+        assert_eq!(Note::read(kind, &vec![b' '; MOST + 1]), None, "far too long");
+    }
+    #[test]
+    fn of_a_slider_only_the_last_place_is_read() {
+        let give = |n: Note| { let (kind, text) = n.write(); let d = COPYDATASTRUCT { dwData: kind, cbData: text.len() as u32, lpData: text.as_ptr() as *mut _ }; unsafe { receive(&raw const d as LPARAM) } };
+        let at = |size| Note::Try { settings: Settings { size, ..some() }, knob: Knob::Size };
+        for n in [Note::Hello, at(100), at(101), at(102), Note::Pause(true), at(103)] { assert!(give(n)); }
+        assert_eq!(mail(), [Note::Hello, at(102), Note::Pause(true), at(103)]);
+        assert!(mail().is_empty());
+    }
+}

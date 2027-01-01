@@ -17,7 +17,7 @@ impl Arrow {
     pub fn set(&mut self, to: Pointer) {
         if to != Pointer::Arrow && !self.guarded {
             // The guard comes first, so that there is no moment without one.
-            self.guarded = start("--guard", std::process::id()).is_ok();
+            self.guarded = start(&format!("--guard {}", std::process::id())).is_ok();
             if !self.guarded { return; }
         }
         if to == Pointer::Arrow && self.now != to { restore(); }
@@ -31,10 +31,10 @@ impl Drop for Arrow { fn drop(&mut self) { self.set(Pointer::Arrow); } }
 
 /// Starts a second copy of this program. Without `STARTF_FORCEOFFFEEDBACK` Windows would show the turning circle in place of
 /// the new arrow for five seconds, waiting for a window that never comes. `std::process::Command` cannot ask for that.
-fn start(what: &str, pid: u32) -> std::io::Result<()> {
+pub fn start(what: &str) -> std::io::Result<()> {
     let exe = std::env::current_exe()?;
     let path: Vec<u16> = exe.as_os_str().encode_wide().chain([0]).collect();
-    let mut line: Vec<u16> = [34].into_iter().chain(exe.as_os_str().encode_wide()).chain(format!("\" {what} {pid}\0").encode_utf16()).collect();
+    let mut line: Vec<u16> = [34].into_iter().chain(exe.as_os_str().encode_wide()).chain(format!("\" {what}\0").encode_utf16()).collect();
     // SAFETY: both strings end in zero and outlive the call, the structures are plain data, and the handles are closed.
     unsafe {
         let mut how: STARTUPINFOW = std::mem::zeroed();
@@ -50,8 +50,8 @@ fn start(what: &str, pid: u32) -> std::io::Result<()> {
 /// The guard is a second copy of this program that does nothing but wait for the first to end, in whatever way, and then
 /// brings the arrow back. It starts through a go-between, so that ending the cat with all its children does not end the guard.
 pub fn guard(step: &str, pid: &str) {
-    let Ok(pid) = pid.parse() else { return };
-    if step == "--guard" { let _ = start("--guarding", pid); return; }
+    let Ok(pid) = pid.parse::<u32>() else { return };
+    if step == "--guard" { let _ = start(&format!("--guarding {pid}")); return; }
     // SAFETY: the handle is checked and closed. If there is no such process any more, it is time to restore.
     unsafe {
         let cat = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
@@ -84,7 +84,7 @@ fn show(draw: fn(usize) -> Picture) {
 }
 
 /// A dot with a light ring, readable on light and dark, in the middle of `size` x `size` premultiplied pixels.
-fn dot(size: usize) -> Picture {
+pub fn dot(size: usize) -> Picture {
     let (r, ring, middle) = (size as f32 * 0.125, size as f32 * 0.06, (size / 2) as f32);
     let picture = (0..size * size).map(|i| {
         let d = ((i % size) as f32 - middle).hypot((i / size) as f32 - middle);
@@ -97,7 +97,7 @@ fn dot(size: usize) -> Picture {
 }
 
 /// A white paw with pink pads and a thin dark edge, reaching up and to the left. Its front edge is the hot spot.
-fn paw(size: usize) -> Picture {
+pub fn paw(size: usize) -> Picture {
     // Measured in 32nds of the picture, with the middle of the palm at 0, 0 and the toes pointing up: where, and how large.
     type Ball = (f32, f32, f32);
     const FUR: [Ball; 5] = [(0.0, 0.0, 7.0), (-5.9, 5.2, 2.9), (-2.2, 8.0, 3.1), (2.2, 8.0, 3.1), (5.9, 5.2, 2.9)];
