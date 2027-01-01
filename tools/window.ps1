@@ -20,6 +20,7 @@ public static class W { public struct R { public int l, t, r, b; }
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, IntPtr e);
   [DllImport("user32.dll")] public static extern void SwitchToThisWindow(IntPtr h, bool tab);
   [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr c); }
 '@
@@ -73,7 +74,10 @@ try {
     Down 938 360; Pull 900 360; Up 900 360; Check 'a speed in between' (Until { (Says speed) -match '^\d+$' }) (Says speed)
 
     Click 180 575; Check 'another animal' (Until { (Says character) -eq 'mek' }) (Says character)
-    foreach ($k in 0..7) { Click (86 + 116 * ($k % 2)) (118 + 92 * [Math]::Floor($k / 2)) 650; Snap "move$k" }
+    # The stage only moves while the window is in front. Windows lets it there after a key was pressed; F24 does nothing anywhere.
+    [W]::keybd_event(0x87, 0, 0, [IntPtr]0); [W]::keybd_event(0x87, 0, 2, [IntPtr]0); [W]::SwitchToThisWindow($h, $true); Start-Sleep -Milliseconds 300
+    foreach ($k in 0..7) { if ($k -eq 3) { $front = [W]::GetForegroundWindow() -eq $h }; Click (86 + 116 * ($k % 2)) (118 + 92 * [Math]::Floor($k / 2)) 650; Snap "move$k" }
+    if ($front) { $seen = 0..7 | ForEach-Object { $b = New-Object System.Drawing.Bitmap ([IO.Path]::GetFullPath("$Out/move$_.png")); $t = ''; $z = $b.Width / 1000; for ($y = 80; $y -lt 410; $y += 15) { for ($x = 340; $x -lt 670; $x += 15) { $t += $b.GetPixel([int]($x * $z), [int]($y * $z)).R.ToString('x2') } }; $b.Dispose(); $t }; Check 'every move looks different on the stage' (@($seen | Select-Object -Unique).Count -eq 8) } else { 'SKIPPED the moves on the stage: our window did not get to the front' }
     foreach ($t in $tabs) { Click $t 494 }; Snap 'nobody'
     Click 487 574 900; Check 'rolled from the empty shelf' ((Says character) -eq 'random' -and (Test-Path "$folder\random.toml")); Snap 'rolled'
     Click 452 433 600; Check 'not wanted: the one before comes back' ((Says character) -eq 'mek' -and -not (Test-Path "$folder\random.toml"))
