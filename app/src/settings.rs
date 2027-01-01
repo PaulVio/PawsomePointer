@@ -81,11 +81,11 @@ impl Settings {
         if !(20..=100).contains(&s.opacity) { return Err("opacity: 20 to 100".into()); }
         Ok(s)
     }
-    /// What a newer version has written, without what this one does not know. Otherwise a word it does not know is a mistake.
+    /// What a newer version has written, without the lines that this one does not know. Otherwise a word it does not know is a mistake.
     fn from_the_future(text: &str) -> Result<Settings, toml::de::Error> {
-        let (mut all, known): (toml::Table, toml::Table) = (toml::from_str(text)?, toml::from_str(&Settings::default().text())?);
-        all.retain(|k, _| known.contains_key(k));
-        all.try_into()
+        let (key, own) = (|l: &str| l.split_once(" = ").map(|(k, _)| k.to_string()), Settings::default().text());
+        let known: Vec<String> = own.lines().filter_map(key).collect();
+        toml::from_str(&text.lines().filter(|l| key(l).is_some_and(|k| known.contains(&k))).collect::<Vec<_>>().join("\n"))
     }
     pub fn text(&self) -> String {
         let name = self.character.replace('\\', "\\\\").replace('"', "\\\"");
