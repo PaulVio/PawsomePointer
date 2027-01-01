@@ -148,10 +148,25 @@ pub fn added(id: &str, folder: &Path) -> Option<PathBuf> {
 pub fn keep(folder: &Path) -> Result<String, String> {
     let file = folder.join("random.toml");
     let (c, text) = (read(&file)?, fs::read_to_string(&file).map_err(|e| e.to_string())?);
+    number(&c, &text, folder)
+}
+
+/// Takes in a file from elsewhere and gives back the id. One that was rolled has a number that only counts in the folder it is from:
+/// where that is taken by another animal it gets a new one. None: some other id is taken, and `replace` was not said.
+pub fn adopt(text: &str, folder: &Path, replace: bool) -> Result<Option<String>, String> {
+    let c = Character::parse(text).map_err(|e| e.to_string())?;
+    let other = added(&c.id, folder).is_some_and(|f| read(&f).ok().as_ref() != Some(&c));
+    if c.id == RANDOM || other && c.id.strip_prefix("mine-").is_some_and(|n| n.parse::<u32>().is_ok()) { return number(&c, text, folder).map(Some); }
+    if other && !replace { return Ok(None); }
+    install(text, folder, true).map(|_| Some(c.id))
+}
+
+/// Puts an animal into the folder under the next number.
+fn number(c: &Character, text: &str, folder: &Path) -> Result<String, String> {
     let all = list(Some(folder));
     // After all others, also when one before them has been removed or has got another file name. A broken file keeps its number too.
     let number = |name: &str| name.strip_prefix("mine-")?.parse::<u32>().ok();
-    let files = fs::read_dir(folder).map_err(|e| e.to_string())?.flatten().filter_map(|e| number(e.path().file_stem()?.to_str()?));
+    let files = fs::read_dir(folder).into_iter().flatten().flatten().filter_map(|e| number(e.path().file_stem()?.to_str()?));
     let last = files.chain(all.iter().filter_map(|i| match i { Item::Good { id, .. } => number(id), _ => None })).max().unwrap_or(0);
     let id = format!("mine-{}", last.checked_add(1).ok_or("mine-: no number is left")?);
     // Two of one name could not be told apart in the menu.

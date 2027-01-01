@@ -1,7 +1,7 @@
 # Changes the settings of a cat that really runs, as its window does, and looks at the screen to see whether that did what it says.
 # Close your own cat first. It runs a copy in a temporary folder, so your settings are left alone.
-# tools/settings.ps1 [-Exe target\release\pawsomepointer.exe] [-Out out\settings.png]
-param([string]$Exe = '', [string]$Out = 'out/settings.png')
+# tools/settings.ps1 [-Exe target\release\pawsomepointer.exe] [-Out out\settings.png] [-Sleep 28000: after so many ms it sleeps]
+param([string]$Exe = '', [string]$Out = 'out/settings.png', [int]$Sleep = 28000)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'tell.ps1')
 if (-not $Exe) { $Exe = Join-Path $PSScriptRoot '..\target\release\pawsomepointer.exe' }
@@ -63,10 +63,14 @@ try {
     # Windows lets a program to the front that has just had a key pressed; F24 does nothing anywhere.
     [U]::keybd_event(0x87, 0, 0, [IntPtr]::Zero); [U]::keybd_event(0x87, 0, 2, [IntPtr]::Zero); [U]::SwitchToThisWindow($form.Handle, $true); $form.Activate(); [void][U]::SetWindowPos($h, [IntPtr](-1), 0, 0, 0, 0, 0x13); Rest 300   # the cat in front of it again
     if ([U]::GetForegroundWindow() -eq $form.Handle) {
-        Rest 1200; $c = Look
+        Rest 5200; $c = Look   # the key just now counts as typing too
         foreach ($i in 1..8) { [U]::keybd_event(0x87, 0, 0, [IntPtr]::Zero); [U]::keybd_event(0x87, 0, 2, [IntPtr]::Zero); Rest 250 }   # F24, into our own window
         $b = Look; Check 'fades while typing' ($b.Ink -lt $c.Ink * 0.55) "$b  mouse moved: $($at -ne [System.Windows.Forms.Cursor]::Position)"
         Rest 5500; $b = Look; Check 'and comes back' ($b.Ink -gt $c.Ink * 0.8) $b
+        # It has to take the same time whatever the cat is doing: from the first key until it is clearly paler.
+        $took = foreach ($wait in 200, 1400, 2600, $Sleep) { Rest (5000 + $wait); $c = Look; $w = [Diagnostics.Stopwatch]::StartNew(); $next = 0; $s = 0
+            while ($w.ElapsedMilliseconds -lt 6000) { if ($w.ElapsedMilliseconds -ge $next) { $next += 160; [U]::keybd_event(0x87, 0, 0, [IntPtr]::Zero); [U]::keybd_event(0x87, 0, 2, [IntPtr]::Zero) }; if ((Look).Ink -lt $c.Ink * 0.7) { $s = $w.ElapsedMilliseconds; break } }; $pics = $pics[0..8]; $s }
+        $l = $took | Measure-Object -Minimum -Maximum; Check 'as soon in a cat that sleeps as in one that is awake' ($l.Minimum -gt 0 -and $l.Maximum -lt 900) "ms: $took"
         $form.Bounds = $area; Rest 900; Check 'stays over a full screen' ([U]::IsWindowVisible($h))
         Have @{ hide_on_full_screen = 'true' } 1200; Check 'hides from a full screen' (-not [U]::IsWindowVisible($h))
         $form.SetBounds($area.X + 100, $area.Y + 100, $area.Width - 200, $area.Height - 200); Rest 1300; Check 'and comes back after it' ([U]::IsWindowVisible($h))

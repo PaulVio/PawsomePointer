@@ -10,6 +10,6 @@ public static class Note { [StructLayout(LayoutKind.Sequential)] struct Data { p
   public static bool ClosePanel() { var h = FindWindowW("PawsomePointerSettings", "PawsomePointer"); return h != IntPtr.Zero && PostMessageW(h, 0x10, IntPtr.Zero, IntPtr.Zero); } }
 '@
 # Everything as it is in the file, except for what is given: Tell $cfg @{ size = 200; pointer = '"paw"' }
-function Tell($cfg, $what) { $s = [IO.File]::ReadAllText($cfg); foreach ($k in $what.Keys) { $s = [regex]::Replace($s, "(?m)^$k = [^\r\n]*", "$k = $($what[$k])") }; if (-not [Note]::Set($s)) { throw 'the pet did not take it' } }
+function Tell($cfg, $what) { $s = [IO.File]::ReadAllText($cfg); foreach ($k in $what.Keys) { $new = "$k = $($what[$k])"; if ($s -match "(?m)^$k = ") { $s = [regex]::Replace($s, "(?m)^$k = [^\r\n]*", $new) } else { $s += "$new`n" } }; if (-not [Note]::Set($s)) { throw 'the pet did not take it' } }
 # So that the first start is not the first: that one would open the window.
 function Not-First($dir) { [IO.File]::WriteAllText((Join-Path $dir 'config.toml'), "size = 128`n") }

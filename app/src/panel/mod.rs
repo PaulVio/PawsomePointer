@@ -45,6 +45,8 @@ thread_local! {
     static EVENTS: RefCell<Vec<Event>> = const { RefCell::new(vec![]) };
     /// What is shown, for WM_PAINT.
     static PICTURE: Cell<(HDC, i32, i32)> = const { Cell::new((null_mut(), 0, 0)) };
+    /// The window, while nobody else is at work on it. As long as it is dragged Windows keeps the loop in `live` waiting.
+    static IDLE: Cell<*mut Panel> = const { Cell::new(null_mut()) };
     /// What can be clicked at the top, and how far down that goes. The rest there moves the window.
     static TOP: RefCell<(Vec<RECT>, i32)> = const { RefCell::new((vec![], 0)) };
 }
@@ -83,7 +85,15 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
         WM_MOUSEHWHEEL => push(Event::Wheel((w >> 16) as i16 as f32 / 120.0)),
         WM_KEYDOWN => push(Event::Key(w as u16)),
         WM_ACTIVATE => { push(Event::Front(w & 0xFFFF != 0)); DefWindowProcW(hwnd, message, w, l) }
-        WM_DPICHANGED => push(Event::Scale(*(l as *const RECT))),
+        WM_DPICHANGED => {
+            let (to, panel) = (*(l as *const RECT), IDLE.replace(null_mut()));
+            // It has come to a screen that enlarges differently, and may still be in the hand.
+            if panel.is_null() { return push(Event::Scale(to)); }
+            (*panel).scale(to);
+            (*panel).draw();
+            IDLE.set(panel);
+            0
+        }
         WM_SETTINGCHANGE => push(Event::Colours),
         WM_CLOSE => push(Event::Close),
         WM_ENDSESSION if w != 0 => push(Event::Close),
@@ -272,7 +282,12 @@ impl Panel {
         let (mut last, moves) = (0.0, may_move());
         while !self.close {
             // SAFETY: MSG is plain data.
-            unsafe { let mut m: MSG = std::mem::zeroed(); while PeekMessageW(&mut m, null_mut(), 0, 0, PM_REMOVE) != 0 { TranslateMessage(&m); DispatchMessageW(&m); } }
+            unsafe {
+                let mut m: MSG = std::mem::zeroed();
+                IDLE.set(&raw mut self);
+                while PeekMessageW(&mut m, null_mut(), 0, 0, PM_REMOVE) != 0 { TranslateMessage(&m); DispatchMessageW(&m); }
+                IDLE.set(null_mut());
+            }
             let now = start.elapsed().as_secs_f64();
             for e in EVENTS.take() { self.happened(e, now); }
             for n in link::mail() { self.heard(n); }
@@ -352,22 +367,24 @@ impl Panel {
             Event::Key(k) => self.key(k),
             Event::Front(yes) => {
                 // While something else was in front, files may have come or gone.
-                if yes && self.news() { self.shelf(); }
+                if yes && self.news() { self.shelf(); self.face(); }
                 let starts = startup::is_on();
                 if yes && starts != self.page.starts { self.page.starts = starts; self.dirty = Some(ALL); }
             }
-            Event::Scale(r) => {
-                // SAFETY: plain calls for a window of ours.
-                unsafe {
-                    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..std::mem::zeroed() };
-                    GetMonitorInfoW(MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST), &mut info);
-                    let zoom = Self::fits(GetDpiForWindow(self.hwnd) as f32 / 96.0, info.rcWork);
-                    let (w, h) = Self::pixels(zoom);
-                    if self.size(zoom).is_some() { SetWindowPos(self.hwnd, null_mut(), r.left, r.top, w, h, SWP_NOZORDER | SWP_NOACTIVATE); self.shelf(); }
-                }
-            }
+            Event::Scale(r) => self.scale(r),
             Event::Colours => self.colours(),
             Event::Close => self.close = true,
+        }
+    }
+    /// The screen it is on now enlarges differently. `r`: where Windows wants it.
+    fn scale(&mut self, r: RECT) {
+        // SAFETY: plain calls for a window of ours.
+        unsafe {
+            let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..std::mem::zeroed() };
+            GetMonitorInfoW(MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST), &mut info);
+            let zoom = Self::fits(GetDpiForWindow(self.hwnd) as f32 / 96.0, info.rcWork);
+            let (w, h) = Self::pixels(zoom);
+            if self.size(zoom).is_some() { SetWindowPos(self.hwnd, null_mut(), r.left, r.top, w, h, SWP_NOZORDER | SWP_NOACTIVATE); self.shelf(); }
         }
     }
     /// Whether the list of characters is another one now.
@@ -400,14 +417,14 @@ impl Panel {
 
     fn heard(&mut self, n: Note) {
         match n {
-            Note::State { settings, paused } => {
+            Note::State { settings, paused, fresh } => {
                 // The hand on a slider knows better.
                 if self.page.down.is_some_and(|d| matches!(d, Id::Slide(_))) { return; }
                 let was = std::mem::replace(&mut self.page.settings, settings);
                 if self.page.rolled() && was.character != shelf::RANDOM { self.page.before = Some(was.character.clone()); }
                 let other = self.page.settings.character != was.character;
                 if paused != self.page.paused { self.page.paused = paused; self.rest(); }
-                if other || self.news() { self.page.added = false; self.shelf(); self.face(); }
+                if other || fresh || self.news() { self.page.added = false; self.shelf(); self.face(); }
                 self.arrange();
             }
             // SAFETY: the window is ours.
@@ -521,10 +538,10 @@ impl Panel {
         let path = String::from_utf16_lossy(&file[..file.iter().position(|c| *c == 0).unwrap_or(0)]);
         let got = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}")).and_then(|text| {
             let c = Character::parse(&text).map_err(|e| format!("{path}:\n{e}"))?;
-            if shelf::kind(&c.id).is_some() || c.id == shelf::RANDOM { return Err(match t { Language::Thai => format!("id \"{}\" เป็นของตัวที่มากับโปรแกรม เปลี่ยน id ในไฟล์ก่อน", c.id), Language::English => format!("The id \"{}\" belongs to an animal of the program. Change it in the file first.", c.id) }); }
-            let there = shelf::added(&c.id, &folder()).is_some();
-            if there && std::fs::read_to_string(shelf::added(&c.id, &folder()).unwrap()).is_ok_and(|o| o != text) && !sure(&match t { Language::Thai => format!("มีตัวที่ใช้ id \"{}\" อยู่แล้ว ใช้ไฟล์ใหม่แทนไหม?", c.id), Language::English => format!("There is one with the id \"{}\" already. Replace it?", c.id) }) { return Ok(None); }
-            shelf::install(&text, &folder(), true).map(|_| Some(c.id))
+            if shelf::kind(&c.id).is_some() { return Err(match t { Language::Thai => format!("id \"{}\" เป็นของตัวที่มากับโปรแกรม เปลี่ยน id ในไฟล์ก่อน", c.id), Language::English => format!("The id \"{}\" belongs to an animal of the program. Change it in the file first.", c.id) }); }
+            if let Some(id) = shelf::adopt(&text, &folder(), false)? { return Ok(Some(id)); }
+            if !sure(&match t { Language::Thai => format!("มีตัวที่ใช้ id \"{}\" อยู่แล้ว ใช้ไฟล์ใหม่แทนไหม?", c.id), Language::English => format!("There is one with the id \"{}\" already. Replace it?", c.id) }) { return Ok(None); }
+            shelf::adopt(&text, &folder(), true)
         });
         match got { Ok(Some(id)) => self.have(id), Ok(None) => {} Err(e) => complain(&e) }
     }

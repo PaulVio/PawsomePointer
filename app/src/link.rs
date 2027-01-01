@@ -27,7 +27,7 @@ pub enum Note {
     Pause(bool),
     Quit,
     // To the window.
-    State { settings: Settings, paused: bool },
+    State { settings: Settings, paused: bool, fresh: bool },
     Show,
 }
 
@@ -46,8 +46,7 @@ impl Note {
             Note::Pause(false) => (6, String::new()),
             Note::Pause(true) => (7, String::new()),
             Note::Quit => (8, String::new()),
-            Note::State { settings, paused: false } => (9, settings.text()),
-            Note::State { settings, paused: true } => (10, settings.text()),
+            Note::State { settings, paused, fresh } => (if *fresh { 12 } else { 9 } + *paused as usize, settings.text()),
             Note::Show => (11, String::new()),
         };
         (MARK | kind, text)
@@ -61,7 +60,7 @@ impl Note {
             k @ 3..=5 => Note::Try { settings: settings()?, knob: [Knob::Size, Knob::Opacity, Knob::Speed][k - 3] },
             k @ (6 | 7) => Note::Pause(k == 7),
             8 => Note::Quit,
-            k @ (9 | 10) => Note::State { settings: settings()?, paused: k == 10 },
+            k @ (9 | 10 | 12 | 13) => Note::State { settings: settings()?, paused: k == 10 || k == 13, fresh: k > 11 },
             11 => Note::Show,
             _ => return None,
         })
@@ -113,7 +112,7 @@ mod tests {
     fn every_note_arrives_as_it_was_sent() {
         let s = some();
         let all = [Note::Hello, Note::Set { settings: s.clone(), fresh: false }, Note::Set { settings: s.clone(), fresh: true }, Note::Try { settings: s.clone(), knob: Knob::Size }, Note::Try { settings: s.clone(), knob: Knob::Opacity },
-            Note::Try { settings: s.clone(), knob: Knob::Speed }, Note::Pause(true), Note::Pause(false), Note::Quit, Note::State { settings: s.clone(), paused: true }, Note::State { settings: s, paused: false }, Note::Show];
+            Note::Try { settings: s.clone(), knob: Knob::Speed }, Note::Pause(true), Note::Pause(false), Note::Quit, Note::State { settings: s.clone(), paused: true, fresh: false }, Note::State { settings: s.clone(), paused: false, fresh: false }, Note::State { settings: s.clone(), paused: true, fresh: true }, Note::State { settings: s, paused: false, fresh: true }, Note::Show];
         for n in all { let (kind, text) = n.write(); assert_eq!(Note::read(kind, text.as_bytes()), Some(n)); }
     }
     #[test]

@@ -6,7 +6,9 @@ const MIN_DRAW: f64 = 0.0123;
 /// After a mouse event it keeps to the rhythm of the screen for this long instead of waking for every event.
 const BUSY: f64 = 0.1;
 /// Even asleep it looks up now and then: some programs hide mouse events from others.
-const GLANCE: f64 = 2.0;
+pub const GLANCE: f64 = 2.0;
+/// Someone may begin to type at any time. Windows does not wake it for that, so it looks more often, whatever it is doing.
+pub const LISTEN: f64 = 0.2;
 
 /// Times are in seconds since the start.
 #[derive(Default)]
@@ -20,9 +22,9 @@ impl Pace {
         let rest = if wait.is_finite() { wait as f64 } else { 0.0 };
         changed && self.drawn.is_none_or(|t| now - t >= rest.max(MIN_DRAW) - 0.0005)
     }
-    pub fn next(&self, now: f64, wait: f32, changed: bool, refresh: f64) -> Next {
+    pub fn next(&self, now: f64, wait: f32, changed: bool, refresh: f64, glance: f64) -> Next {
         if wait == 0.0 || changed || now < self.busy { Next { sleep: refresh, wake_on_mouse: false } }
-        else { Next { sleep: (wait as f64).min(GLANCE), wake_on_mouse: true } }
+        else { Next { sleep: (wait as f64).min(glance), wake_on_mouse: true } }
     }
     /// When the next tick is due. It keeps the beat: counted from when this one was due, not from when it got done.
     /// Many messages may wake the loop early. Each of them must not put it off by one more.
@@ -41,7 +43,7 @@ mod tests {
         while now < secs {
             wakes += 1;
             if p.draw(now, wait, wait.is_finite()) { draws += 1; p.drew(now); }
-            let n = p.next(now, wait, false, 1.0 / hz);
+            let n = p.next(now, wait, false, 1.0 / hz, GLANCE);
             let event = if mouse > 0.0 { ((now * mouse).floor() + 1.0) / mouse } else { f64::MAX };
             if n.wake_on_mouse && event < now + n.sleep { now = event + 1e-9; p.mouse(now); } else { now += n.sleep; }
         }
@@ -91,6 +93,6 @@ mod tests {
         let mut p = Pace::default();
         p.drew(1.0);
         assert!(!p.draw(1.004, f32::INFINITY, true));
-        assert!(p.next(1.004, f32::INFINITY, true, 1.0 / 144.0).sleep < 0.01);
+        assert!(p.next(1.004, f32::INFINITY, true, 1.0 / 144.0, GLANCE).sleep < 0.01);
     }
 }

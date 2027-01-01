@@ -1,4 +1,4 @@
-use paw_core::shelf::{added, find, folder, install, keep, list, roll, kind, take, Item, Kind, BUILT_IN, RANDOM};
+use paw_core::shelf::{added, adopt, find, folder, install, keep, list, roll, kind, take, Item, Kind, BUILT_IN, RANDOM};
 use std::{env, fs, path::{Path, PathBuf}};
 
 /// A folder of its own for each test, gone afterwards.
@@ -241,4 +241,27 @@ fn a_folder_that_lets_nobody_write_says_so() {
     let e = paw_core::shelf::write(&t.0.join("a.toml"), "new").unwrap_err();
     assert_eq!(e.kind(), std::io::ErrorKind::PermissionDenied);
     assert!(!t.0.join("a.toml").exists());
+}
+
+#[test]
+fn what_was_rolled_in_another_folder_never_takes_the_place_of_one_that_is_here() {
+    let (here, there) = (Temp::new("adopt-here"), Temp::new("adopt-there"));
+    for (t, seed) in [(&here, 5), (&there, 6)] { roll(&t.0, seed).unwrap(); assert_eq!(keep(&t.0).unwrap(), "mine-1"); }
+    let text = |t: &Temp, id: &str| fs::read_to_string(t.0.join(format!("{id}.toml"))).unwrap();
+    let (mine, theirs) = (text(&here, "mine-1"), text(&there, "mine-1"));
+    assert_eq!(adopt(&theirs, &here.0, false).unwrap().as_deref(), Some("mine-2"));
+    assert_eq!(text(&here, "mine-1"), mine);
+    let looks = |t: &str| t.lines().filter(|l| !l.starts_with("id ") && !l.starts_with("name")).collect::<Vec<_>>().join("\n");
+    assert_eq!(looks(&text(&here, "mine-2")), looks(&theirs));
+    // The same once more is the same, and the last roll from there gets a number as well.
+    assert_eq!(adopt(&mine, &here.0, false).unwrap().as_deref(), Some("mine-1"));
+    assert_eq!(adopt(&text(&there, "random"), &here.0, false).unwrap().as_deref(), Some("mine-3"));
+    // Into a folder that is not there yet.
+    assert_eq!(adopt(&theirs, &here.0.join("new"), false).unwrap().as_deref(), Some("mine-1"));
+    // An id somebody chose is asked about.
+    let named = |base: &str| format!("format = 1\nid = \"probe\"\nname = \"Probe\"\n[coat]\nbase = \"{base}\"\nbelly = \"{base}\"\n");
+    assert_eq!(adopt(&named("#D03030"), &here.0, false).unwrap().as_deref(), Some("probe"));
+    assert_eq!(adopt(&named("#30B040"), &here.0, false).unwrap(), None);
+    assert!(text(&here, "probe").contains("D03030"));
+    assert_eq!(adopt(&named("#30B040"), &here.0, true).unwrap().as_deref(), Some("probe"));
 }

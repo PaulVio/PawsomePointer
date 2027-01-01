@@ -122,8 +122,8 @@ fn folder() -> PathBuf { shelf::folder(&env::current_exe().unwrap_or_default()) 
 /// What the menu and the window with the settings can change.
 /// `rolled`: there is a new animal under the same name. `missing`: the character that was chosen and could not be loaded, as long as another stands in for it.
 /// `saved`: what the file says, or None for a demo, which keeps nothing. `trying`: the slider that is being pulled, and when that was last said.
-/// `told`: what the window knows.
-struct Choices { settings: Settings, paused: bool, shelf: Vec<Item>, rolled: bool, missing: Option<String>, saved: Option<Settings>, trying: Option<(Knob, f64)>, told: Option<(Settings, bool)>, quit: bool }
+/// `told`: what the window knows. `news`: the animal looks different now, though its name is the same.
+struct Choices { settings: Settings, paused: bool, shelf: Vec<Item>, rolled: bool, missing: Option<String>, saved: Option<Settings>, trying: Option<(Knob, f64)>, told: Option<(Settings, bool)>, news: bool, quit: bool }
 /// Without news for so long, whoever was pulling a slider has gone.
 const SILENT: f64 = 1.5;
 
@@ -137,7 +137,7 @@ impl Choices {
             settings::PAUSE => self.paused ^= true,
             settings::WINDOW => open_panel(false),
             settings::ROLL => match shelf::roll(&folder(), seed()) {
-                Ok(()) => (self.settings.character, self.rolled, self.missing) = (shelf::RANDOM.into(), true, None),
+                Ok(()) => (self.settings.character, self.rolled, self.news, self.missing) = (shelf::RANDOM.into(), true, true, None),
                 Err(e) => refused(&self.settings, &e),
             },
             settings::KEEP => match shelf::keep(&folder()) { Ok(id) => self.settings.character = id, Err(e) => refused(&self.settings, &e) },
@@ -171,11 +171,14 @@ impl Choices {
             if let Err(e) = kept.save() { refused(&self.settings, &e); }
             self.saved = Some(kept);
         }
+        if let Some(note) = self.untold() { link::send(link::PANEL, &note); }
+    }
+    /// What the window does not know yet. It counts as told from now on.
+    fn untold(&mut self) -> Option<Note> {
         let state = (self.settings.clone(), self.paused);
-        if self.saved.is_some() && self.told.as_ref() != Some(&state) {
-            link::send(link::PANEL, &Note::State { settings: state.0.clone(), paused: state.1 });
-            self.told = Some(state);
-        }
+        if self.saved.is_none() || self.told.as_ref() == Some(&state) && !self.news { return None; }
+        self.told = Some(state.clone());
+        Some(Note::State { settings: state.0, paused: state.1, fresh: std::mem::take(&mut self.news) })
     }
     /// Takes a break. Whoever pulls at its size or opacity wants to see it all the same.
     fn resting(&self) -> bool { self.paused && !matches!(self.trying, Some((Knob::Size | Knob::Opacity, _))) }
@@ -256,7 +259,7 @@ fn run(o: Options) -> Result<(), String> {
     if timer.is_null() { return Err("CreateWaitableTimer failed".into()); }
 
     let first_time = o.demo.is_none() && Settings::is_new();
-    let mut choices = Choices { settings: o.settings, paused: false, shelf: shelf::list(Some(&folder())), rolled: false, missing: None, saved: None, trying: None, told: None, quit: false };
+    let mut choices = Choices { settings: o.settings, paused: false, shelf: shelf::list(Some(&folder())), rolled: false, missing: None, saved: None, trying: None, told: None, news: false, quit: false };
     let (mut character, file) = match load(&choices.settings.character) {
         Ok(found) => found,
         // Its file may be gone or broken. That is no reason to stay away altogether.
@@ -308,6 +311,7 @@ fn run(o: Options) -> Result<(), String> {
             watched = now;
             // Half-finished or wrong, it is left alone until the next change.
             other = watch.changed().and_then(|f| shelf::read(f).ok()).filter(|c| *c != character);
+            choices.news |= other.is_some();
         }
         let rolled = std::mem::take(&mut choices.rolled);
         if applied != choices.settings || rolled {
@@ -411,7 +415,7 @@ fn run(o: Options) -> Result<(), String> {
         } else if seen.is_some() { if fading { window.present(at) } else { window.move_to(at) } }
 
         // A quiet cat changes a little on every tick; only a sleeping one has a last picture to finish.
-        let next = pace.next(now, f.wait, fading || seen.is_none() || changed && f.wait.is_infinite(), period);
+        let next = pace.next(now, f.wait, fading || seen.is_none() || changed && f.wait.is_infinite(), period, if choices.settings.fade_when_typing { pace::LISTEN } else { pace::GLANCE });
         due = Pace::due(due, now, next.sleep, period);
         wait(timer, (due - start.elapsed().as_secs_f64()).max(0.0005), if next.wake_on_mouse { QS_ALLINPUT } else { QS_ALLINPUT & !QS_RAWINPUT });
     }
@@ -431,7 +435,7 @@ mod tests {
     use super::*;
     /// All tests here share one file, next to the test program.
     static FILE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    fn some() -> Choices { Choices { settings: Settings::default(), paused: false, shelf: shelf::list(None), rolled: false, missing: None, saved: Some(Settings::default()), trying: None, told: None, quit: false } }
+    fn some() -> Choices { Choices { settings: Settings::default(), paused: false, shelf: shelf::list(None), rolled: false, missing: None, saved: Some(Settings::default()), trying: None, told: None, news: false, quit: false } }
     fn file() -> PathBuf { env::current_exe().unwrap().with_file_name("config.toml") }
     fn sized(size: u32) -> Settings { Settings { size, ..Settings::default() } }
 
@@ -463,6 +467,20 @@ mod tests {
         assert_eq!(kept.unwrap(), sized(190));
         c.settle(4.0);
         assert!(!file().exists(), "it was written again for nothing");
+    }
+    #[test]
+    fn the_window_hears_of_every_roll_from_the_menu() {
+        let _one = FILE.lock().unwrap();
+        let mut c = some();
+        for n in 1..4 {
+            c.pick(settings::ROLL);
+            assert!(matches!(c.untold(), Some(Note::State { settings, fresh: true, .. }) if settings.character == shelf::RANDOM), "roll {n}");
+            assert_eq!(c.untold(), None, "once is enough");
+        }
+        std::fs::remove_file(shelf::added(shelf::RANDOM, &folder()).unwrap()).unwrap();
+        // What was rolled in the window is known there.
+        c.heed(Note::Set { settings: c.settings.clone(), fresh: true }, 0.0);
+        assert_eq!(c.untold(), None);
     }
     #[test]
     fn a_slider_ends_by_itself_when_the_window_has_gone() {
