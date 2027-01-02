@@ -143,7 +143,8 @@ pub fn tell(note: &Note) -> Reach {
 /// Ends the pet and waits until it is gone. Returns whether it is; one that is asking something may take longer.
 pub fn end_pet() -> bool { end(PET) }
 /// `--quit`, for the installer: the same with the window. A pet that asks something before it has a window of its own cannot be told.
-pub fn end_all() -> bool { end(PET) && pet() != Reach::Busy && end(PANEL) }
+/// The window first: it may be asking something and stay, and then the pet should not have gone for nothing.
+pub fn end_all() -> bool { pet() != Reach::Busy && end(PANEL) && end(PET) && crate::update::is_over() }
 fn end(to: *const u16) -> bool {
     let Some(hwnd) = find(to) else { return true };
     let mut pid = 0;

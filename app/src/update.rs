@@ -269,6 +269,7 @@ pub fn install(window: u32, pet: bool) {
     let one = match lock(&room) { Ok(l) => l, Err(e) => return back(Trouble::Folder(e.to_string())) };
     let Some(offer) = fs::read(room.join("update.txt")).ok().and_then(|l| read(&l, KEYS)) else { return back(Trouble::Forged) };
     let names: Vec<&str> = offer.files.iter().map(|f| f.2.as_str()).collect();
+    noted(home, &names);
     if let Err(e) = swap(&room, home, &names) { return back(Trouble::Folder(e.to_string())); }
     // One that fails at once was no improvement. It has to end then, and not wait while Windows writes a report about it.
     // SAFETY: a number. What is started from here inherits it.
@@ -285,22 +286,46 @@ pub fn install(window: u32, pet: bool) {
         drop(one);
         return if old { back(Trouble::Unfit) } else { complain(&Trouble::Stuck.say(say)) };
     }
-    listed(home, &offer.version);
+    listed(home);
     for n in &names { let old = home.join(format!("{n}.old")); let _ = patiently(|| if old.exists() { fs::remove_file(&old) } else { Ok(()) }); }
 }
 
-/// Whoever used the installer finds the version in the list of programs that Windows keeps. It is the installer that made the entry.
-fn listed(home: &Path, version: &str) {
-    const ENTRY: *const u16 = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PawsomePointer_is1");
-    let (mut text, mut bytes) = ([0u16; 1024], 2048u32);
+/// Whether nobody is at work in the folder with the new files, or has just finished. For the installer.
+pub fn is_over() -> bool {
+    let room = link::own_home().join(ROOM);
+    !room.exists() || (0..2).any(|_| patiently(|| lock(&room).map(drop)).is_ok())
+}
+
+/// The entry in the list of programs that Windows keeps. It is the installer that made it, see tools/setup/setup.iss.
+const ENTRY: *const u16 = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PawsomePointer_is1");
+fn entry(name: *const u16) -> Option<String> {
+    let (mut text, mut bytes) = (vec![0u16; 8192], 16384u32);
     // SAFETY: the size of the buffer is passed along; RRF_RT_REG_SZ makes sure of the zero at the end.
-    if unsafe { RegGetValueW(HKEY_CURRENT_USER, ENTRY, w!("InstallLocation"), RRF_RT_REG_SZ, null_mut(), text.as_mut_ptr().cast(), &mut bytes) } != 0 { return; }
-    let there = String::from_utf16_lossy(&text[..text.iter().position(|c| *c == 0).unwrap_or(0)]);
-    // This may be a copy from elsewhere, next to the one that was installed.
-    if there.is_empty() || fs::canonicalize(there).ok() != fs::canonicalize(home).ok() { return; }
-    let version: Vec<u16> = version.encode_utf16().chain([0]).collect();
+    let found = unsafe { RegGetValueW(HKEY_CURRENT_USER, ENTRY, name, RRF_RT_REG_SZ, null_mut(), text.as_mut_ptr().cast(), &mut bytes) } == 0;
+    found.then(|| String::from_utf16_lossy(&text[..text.iter().position(|c| *c == 0).unwrap_or(0)]))
+}
+fn set_entry(name: *const u16, value: &str) {
+    let value: Vec<u16> = value.encode_utf16().chain([0]).collect();
     // SAFETY: the length is that of the string, in bytes.
-    unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, ENTRY, w!("DisplayVersion"), REG_SZ, version.as_ptr().cast(), version.len() as u32 * 2); }
+    unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, ENTRY, name, REG_SZ, value.as_ptr().cast(), value.len() as u32 * 2); }
+}
+/// Whether it is this copy that was installed. It may be one from elsewhere, next to that one.
+fn is_installed(home: &Path) -> bool {
+    let Some(there) = entry(w!("InstallLocation")).filter(|t| !t.is_empty()) else { return false };
+    matches!((fs::canonicalize(there), fs::canonicalize(home)), (Ok(a), Ok(b)) if a == b)
+}
+/// Corrects the version there.
+fn listed(home: &Path) { if is_installed(home) { set_entry(w!("DisplayVersion"), OWN); } }
+/// The installer knows only of the files that it brought itself. Before others come their names are put down for it, to be removed one day.
+fn noted(home: &Path, names: &[&str]) {
+    if !is_installed(home) { return; }
+    let known = entry(w!("UpdateFiles")).unwrap_or_default();
+    set_entry(w!("UpdateFiles"), &both(&known, names));
+}
+fn both(known: &str, names: &[&str]) -> String {
+    let mut all: Vec<&str> = known.split('|').filter(|n| !n.is_empty()).collect();
+    for n in names { if !all.contains(n) { all.push(n); } }
+    all.join("|")
 }
 
 /// After an update, or one that did not get to its end: removes the folder of the new files as soon as the program in there has ended.
@@ -311,7 +336,8 @@ pub fn tidy(home: PathBuf) {
         let (room, wanted) = (home.join(ROOM), WANTED.lock().unwrap());
         if *wanted || !room.exists() { return; }
         if lock(&room).is_err() { continue; }
-        // The power may have failed before the others were removed.
+        // The power may have failed before this was done.
+        listed(&home);
         if let Some(offer) = fs::read(room.join("update.txt")).ok().and_then(|l| read(&l, KEYS)) { for f in offer.files { for end in [".old", ".new"] { let _ = fs::remove_file(home.join(format!("{}{end}", f.2))); } } }
         if fs::remove_dir_all(&room).is_ok() { return; }
     });
@@ -381,6 +407,11 @@ mod tests {
         for (f, text) in [("pawsomepointer.exe", "old"), ("LICENSE", "old"), ("config.toml", "mine")] { fs::write(t.0.join(f), text).unwrap(); }
         for f in ["pawsomepointer.exe", "LICENSE", "extra.txt"] { fs::write(t.0.join(ROOM).join(f), "new").unwrap(); }
         t
+    }
+    #[test]
+    fn the_installer_hears_of_every_file_once() {
+        assert_eq!(both("", &["a.exe", "LICENSE"]), "a.exe|LICENSE");
+        assert_eq!(both("a.exe|gone.txt", &["a.exe", "LICENSE"]), "a.exe|gone.txt|LICENSE", "what a later version no longer brings is still there");
     }
     const NAMES: [&str; 3] = ["pawsomepointer.exe", "LICENSE", "extra.txt"];
     #[test]
