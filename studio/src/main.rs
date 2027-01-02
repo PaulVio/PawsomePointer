@@ -257,6 +257,50 @@ mod tests {
     use super::*;
     use paw_core::pack::EarShape;
 
+    /// Files know nothing of colours that are multiplied beforehand.
+    fn plain(p: &Picture) -> Picture {
+        let one = |p: u32| { let a = p >> 24; if a == 0 { 0 } else { a << 24 | [16, 8, 0].into_iter().map(|s| (((p >> s & 255) * 255 + a / 2) / a).min(255) << s).sum::<u32>() } };
+        Picture { w: p.w, h: p.h, px: p.px.iter().map(|p| one(*p)).collect() }
+    }
+    fn png(p: &Picture) -> Vec<u8> {
+        let file = env::temp_dir().join(format!("paw-icon-{}.png", std::process::id()));
+        plain(p).save(file.to_str().unwrap()).unwrap();
+        let all = fs::read(&file).unwrap();
+        fs::remove_file(file).unwrap();
+        all
+    }
+    /// The way a small picture is kept in an icon: a header, the rows from below, and a mask that says nothing.
+    fn bmp(p: &Picture) -> Vec<u8> {
+        let mut all: Vec<u8> = [40, p.w as u32, 2 * p.h as u32, 32 << 16 | 1, 0, 0, 0, 0, 0, 0].into_iter().flat_map(u32::to_le_bytes).collect();
+        for row in plain(p).px.chunks(p.w).rev() { all.extend(row.iter().flat_map(|p| p.to_le_bytes())); }
+        all.resize(all.len() + p.w.div_ceil(32) * 4 * p.h, 0);
+        all
+    }
+    /// The same face as in the corner of the screen, and Som on his plank for the installer. Run it when his looks have changed.
+    #[test]
+    #[ignore = "writes app/icon.ico and the pictures of tools/setup"]
+    fn make_the_icon() {
+        let c = shelf::find("som", None).unwrap().0;
+        let face = |n: usize| { let mut p = Picture::new(n, n, 0); let mut s = build(&c, &pose(Act::Idle, 0.0, 1.0), -TAU / 4.0); s.shadows.clear(); render(&s, View { scale: n as f32 / 74.0, origin: v2(37.0, -15.0) }, &mut p.px, n, n); p };
+        let all: Vec<(usize, Vec<u8>)> = [16, 20, 24, 32, 40, 48, 64, 256].into_iter().map(|n| (n, if n < 40 { bmp(&face(n)) } else { png(&face(n)) })).collect();
+        let mut ico: Vec<u8> = [0, 1, all.len() as u16].into_iter().flat_map(u16::to_le_bytes).collect();
+        let mut at = 6 + 16 * all.len() as u32;
+        for (n, p) in &all { ico.extend([*n as u8, *n as u8, 0, 0, 1, 0, 32, 0]); for v in [p.len() as u32, at] { ico.extend(v.to_le_bytes()); } at += p.len() as u32; }
+        for (_, p) in &all { ico.extend(p); }
+        fs::write("../app/icon.ico", ico).unwrap();
+        // As large as they are shown where Windows enlarges by two.
+        fs::write("../tools/setup/small.png", png(&face(116))).unwrap();
+        let (w, h, plank) = (328, 628, 430);
+        let mut side = Picture::new(w, h, 0xFFCF_E5F5);
+        side.fill(0, plank, w, h - plank, 0xFFEE_F3F9);
+        side.fill(0, plank, w, 14, 0xFFE5_BE8A);
+        side.fill(0, plank + 14, w, 8, 0xFFCF_A36B);
+        let mut som = Picture::new(w, h, 0);
+        render(&build(&c, &pose(Act::Idle, Act::Idle.length() * 0.1, c.motion.bounce), -TAU / 4.0), View { scale: 2.1, origin: v2(w as f32 / 4.2, (h - plank) as f32 / 2.1) }, &mut som.px, w, h);
+        side.put(&som, 0, 0);
+        side.save("../tools/setup/side.png").unwrap();
+    }
+
     #[test]
     fn long_ears_are_not_cut_off_in_a_picture() {
         let mut c = shelf::find("som", None).unwrap().0;

@@ -6,10 +6,12 @@
 use crate::settings::{Language, Settings};
 use crate::{arrow, link, talk::complain};
 use std::{fs, io::{self, Write}, os::windows::fs::OpenOptionsExt, path::{Path, PathBuf}, ptr::{null, null_mut}, sync::Mutex, time::Duration};
+use windows_sys::core::w;
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows_sys::Win32::Networking::WinHttp::*;
 use windows_sys::Win32::Security::Cryptography::*;
 use windows_sys::Win32::System::Diagnostics::Debug::{SetErrorMode, SEM_NOGPFAULTERRORBOX};
+use windows_sys::Win32::System::Registry::*;
 use windows_sys::Win32::System::Threading::*;
 
 /// Only tools/update.ps1 builds with other ones, to have a place, a key and a version to try it all with.
@@ -283,7 +285,22 @@ pub fn install(window: u32, pet: bool) {
         drop(one);
         return if old { back(Trouble::Unfit) } else { complain(&Trouble::Stuck.say(say)) };
     }
+    listed(home, &offer.version);
     for n in &names { let old = home.join(format!("{n}.old")); let _ = patiently(|| if old.exists() { fs::remove_file(&old) } else { Ok(()) }); }
+}
+
+/// Whoever used the installer finds the version in the list of programs that Windows keeps. It is the installer that made the entry.
+fn listed(home: &Path, version: &str) {
+    const ENTRY: *const u16 = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PawsomePointer_is1");
+    let (mut text, mut bytes) = ([0u16; 1024], 2048u32);
+    // SAFETY: the size of the buffer is passed along; RRF_RT_REG_SZ makes sure of the zero at the end.
+    if unsafe { RegGetValueW(HKEY_CURRENT_USER, ENTRY, w!("InstallLocation"), RRF_RT_REG_SZ, null_mut(), text.as_mut_ptr().cast(), &mut bytes) } != 0 { return; }
+    let there = String::from_utf16_lossy(&text[..text.iter().position(|c| *c == 0).unwrap_or(0)]);
+    // This may be a copy from elsewhere, next to the one that was installed.
+    if there.is_empty() || fs::canonicalize(there).ok() != fs::canonicalize(home).ok() { return; }
+    let version: Vec<u16> = version.encode_utf16().chain([0]).collect();
+    // SAFETY: the length is that of the string, in bytes.
+    unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, ENTRY, w!("DisplayVersion"), REG_SZ, version.as_ptr().cast(), version.len() as u32 * 2); }
 }
 
 /// After an update, or one that did not get to its end: removes the folder of the new files as soon as the program in there has ended.

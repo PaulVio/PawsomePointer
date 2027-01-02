@@ -81,6 +81,8 @@ fn main() {
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] { ["--settings"] => return panel::run(Start::Plain), ["--settings", "--first"] => return panel::run(Start::First),
         // See update.rs.
         ["--check"] => std::process::exit(!update::check() as i32),
+        // See tools/setup/setup.iss.
+        ["--quit"] => std::process::exit(!link::end_all() as i32),
         ["--install", window, pet] => return update::install(window.parse().unwrap_or(0), pet == "pet"),
         ["--settings", "--updated"] => return panel::run(Start::Updated),
         // Whoever has started this brings the old one back if it fails, and says so.

@@ -1,7 +1,7 @@
 # Builds the programs to give to others and packs them with their licences.
 # A plain cargo build leaves the folders of your computer, and with them your user name, in the exe. This one does not, and checks it.
-# powershell -File tools/release.ps1   ->   out\PawsomePointer-VERSION.zip, and update.txt and update.bin for those who have an earlier version
-# All three belong to the release on the web. Until it is published it has to stay a draft, so that they appear together.
+# powershell -File tools/release.ps1   ->   out\PawsomePointer-Setup-VERSION.exe, the same as a zip, and update.txt and update.bin for those who have an earlier version
+# It needs Inno Setup 7 (jrsoftware.org) for the installer. All four belong to the release on the web. Until it is published it has to stay a draft, so that they appear together.
 # The key that signs them lies next to the project, never in it. See tools/keys.ps1.
 param([string]$Out, [string]$Key)
 $ErrorActionPreference = 'Stop'
@@ -13,6 +13,8 @@ if (-not (Test-Path "$root\compat\$version\config.toml")) { throw "compat\$versi
 $tag = git -C $root tag --list "v$version"
 if ($tag -and (git -C $root rev-parse "$tag^{commit}") -ne (git -C $root rev-parse HEAD)) { throw "$version has been given out already: raise the version in Cargo.toml" }
 . (Join-Path $PSScriptRoot 'keys.ps1')
+$iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 7\ISCC.exe", "$env:ProgramFiles\Inno Setup 7\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $iscc) { throw 'Inno Setup 7 is missing: jrsoftware.org' }
 if (-not (Test-Path $Key)) { throw "there is no key at $Key" }
 if ([IO.File]::ReadAllLines("$root\app\update-keys.txt") -notcontains (Get-Public (Get-Key $Key))) { throw 'the programs out there do not know this key' }
 $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { "$env:USERPROFILE\.cargo" }
@@ -43,7 +45,8 @@ Copy-Item "$(rustc --print sysroot)\share\doc\rust\COPYRIGHT-library.html" "$dir
 if (Test-Path $zip) { Remove-Item $zip }
 Compress-Archive $dir $zip
 New-Update $version $dir $Out $Key
+& $iscc /Qp "/DVersion=$version" "/DFrom=$dir" "/O$Out" "$root\tools\setup\setup.iss"; if ($LASTEXITCODE) { throw 'the installer was not made' }
 # The last word has the code that will read it.
 $env:PAW_RELEASE = $Out; Push-Location $root
 try { cargo test -q -p pawsomepointer --locked --target-dir $target a_release_is -- --ignored; if ($LASTEXITCODE) { throw 'the update cannot be read' } } finally { Pop-Location; Remove-Item Env:PAW_RELEASE }
-Get-ChildItem $dir | ForEach-Object { '{0,8:N0} KB  {1}' -f ($_.Length / 1KB), $_.Name }; $zip, "$Out\update.txt", "$Out\update.bin"
+Get-ChildItem $dir | ForEach-Object { '{0,8:N0} KB  {1}' -f ($_.Length / 1KB), $_.Name }; "$Out\PawsomePointer-Setup-$version.exe", $zip, "$Out\update.txt", "$Out\update.bin"

@@ -141,18 +141,21 @@ pub fn tell(note: &Note) -> Reach {
     match pet() { Reach::Nobody => Reach::Nobody, _ => Reach::Busy }
 }
 /// Ends the pet and waits until it is gone. Returns whether it is; one that is asking something may take longer.
-pub fn end_pet() -> bool {
-    let Some(hwnd) = find(PET) else { return true };
+pub fn end_pet() -> bool { end(PET) }
+/// `--quit`, for the installer: the same with the window. A pet that asks something before it has a window of its own cannot be told.
+pub fn end_all() -> bool { end(PET) && pet() != Reach::Busy && end(PANEL) }
+fn end(to: *const u16) -> bool {
+    let Some(hwnd) = find(to) else { return true };
     let mut pid = 0;
     // SAFETY: the handle is checked and closed.
     unsafe {
         GetWindowThreadProcessId(hwnd, &mut pid);
-        let pet = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
-        if pet.is_null() { return false; }
-        let ends = |ms| WaitForSingleObject(pet, ms) == WAIT_OBJECT_0;
+        let it = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        if it.is_null() { return find(to).is_none(); }
+        let ends = |ms| WaitForSingleObject(it, ms) == WAIT_OBJECT_0;
         // It must not end long after that, when nobody reckons with it any more. If it has already begun to, there is nothing to take back.
-        let gone = send(PET, &Note::Quit) && ends(10_000) || !send(PET, &Note::Stay) && ends(5_000);
-        CloseHandle(pet);
+        let gone = send(to, &Note::Quit) && ends(10_000) || !send(to, &Note::Stay) && ends(5_000);
+        CloseHandle(it);
         gone
     }
 }

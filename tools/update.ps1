@@ -43,6 +43,10 @@ function Panel { [U]::FindWindowW('PawsomePointerSettings', 'PawsomePointer') }
 function Menu { [U]::IsWindowVisible([U]::FindWindowW('#32768', [NullString]::Value)) }
 function Box { [U]::FindWindowW('#32770', 'PawsomePointer') }
 if ((Pet) -ne $none -or (Panel) -ne $none) { throw 'PawsomePointer is already running' }
+$entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\PawsomePointer_is1'; if (Test-Path $entry) { throw 'it is installed here: this writes to the same entry in the list of programs' }
+# What the installer leaves there.
+function List($folder) { [void](New-Item $entry -Force); Set-ItemProperty $entry InstallLocation "$folder\"; Set-ItemProperty $entry DisplayVersion '0.1.0' }
+function Listed { (Get-ItemProperty $entry).DisplayVersion }
 $bad = 0
 function Check($what, $ok, $more) { if (-not $ok) { $script:bad++ }; '{0}  {1}  {2}' -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $what, $more }
 function Until($f, $ms = 5000) { $w = [Diagnostics.Stopwatch]::StartNew(); while ($w.ElapsedMilliseconds -lt $ms) { if (& $f) { return $true }; Start-Sleep -Milliseconds 15 }; $false }
@@ -64,7 +68,7 @@ try {
     foreach ($d in $dir, $web, "$dir\characters", $Out) { [void](New-Item -ItemType Directory -Force $d) }
     Copy-Item "$made\old\*" $dir; Copy-Item "$root\compat\0.1.0\characters\rolled-1.toml" "$dir\characters\mine-1.toml"; Copy-Item "$root\compat\0.1.0\characters\rolled-2.toml" "$dir\characters\mine-2.toml"
     [IO.File]::WriteAllText($cfg, "size = 150`npointer = `"dot`"`nlanguage = `"english`"`n"); $mine = Mine
-    [U]::Serve($web, $port)
+    List $dir; [U]::Serve($web, $port)
     Start-Process $exe -WorkingDirectory $env:windir; [void](Until { (Pet) -ne $none }); Start-Process $exe; if (-not (Until { Ready })) { throw 'no window' }; Start-Sleep -Milliseconds 600
     Check 'nothing is asked of the network before somebody presses the button' ([U]::Asked -eq 0); Click 876 26
     Click @ask; $t = Answer; Check 'nothing there: it says so' ($t -match '404') $t
@@ -81,7 +85,7 @@ try {
 
     # Somebody holds one of the files: nothing is changed, and the old one comes back.
     Offer "$made\new"; $held = [IO.File]::Open("$dir\paw-studio.exe", 'Open', 'Read', 'Read'); Click @ask 900; Click @ask; $t = Answer; $held.Close()
-    Check 'if a file cannot be changed the old version goes on' ($t -match 'still the old version' -and (Sum $exe) -eq $old -and (Until { (Pet) -ne $none })) $t
+    Check 'if a file cannot be changed the old version goes on' ($t -match 'still the old version' -and (Sum $exe) -eq $old -and (Until { (Pet) -ne $none })) $t; Check 'Windows still lists the old one' ((Listed) -eq '0.1.0')
     Check 'and nothing is left lying about' (-not (Get-ChildItem $dir | Where-Object { $_.Name -match '\.(old|new)$' })) ((Get-ChildItem $dir).Name -join ' ')
 
     # One that starts here, and fails when it should stay.
@@ -104,6 +108,8 @@ try {
     Check 'the other files are new as well' ((Sum "$dir\paw-studio.exe") -eq (Sum "$made\new\paw-studio.exe") -and [IO.File]::ReadAllText("$dir\LICENSE") -eq 'new licence')
     Check 'the animals are untouched' ((Mine) -eq $mine); $c = [IO.File]::ReadAllText($cfg); Check 'so are the settings' ($c -match '(?m)^size = 150' -and $c -match '(?m)^pointer = "dot"')
     Check 'it cleans up after itself' (Until { -not (Test-Path "$dir\.update") -and -not (Get-ChildItem $dir | Where-Object { $_.Name -match '\.(old|new)$' }) } 25000) ((Get-ChildItem $dir -Force).Name -join ' ')
+    # It writes that when it has watched long enough, just before it cleans up.
+    Check 'Windows lists the new version' ((Listed) -eq '9.9.9') (Listed)
     $all = Ours; Check 'all that runs is the new one' (@($all | Where-Object { $before.ProcessId -contains $_.ProcessId }).Count -eq 0) "$($all.Count) processes"
 
     # As if the power had failed while it was watching.
@@ -112,8 +118,8 @@ try {
 
     # Once more without a pet.
     [void][U]::PostMessageW((Panel), 0x10, $none, $none); [void][U]::PostMessageW((Pet), 0x10, $none, $none); [void](Until { (Ours).Count -eq 0 } 8000)
-    [void](Until { -not (Test-Path "$dir\.update") } 8000); Copy-Item "$made\old\pawsomepointer.exe" $exe -Force; [U]::Slow = $false; Start-Process $exe '--settings'; [void](Until { Ready }); Go
-    Check 'without a pet it comes back without one' ((Until { (Sum $exe) -eq $new -and (Ready) } 30000) -and (Pet) -eq $none)
+    [void](Until { -not (Test-Path "$dir\.update") } 8000); Copy-Item "$made\old\pawsomepointer.exe" $exe -Force; [U]::Slow = $false; List "$base\elsewhere"; Start-Process $exe '--settings'; [void](Until { Ready }); Go
+    Check 'without a pet it comes back without one' ((Until { (Sum $exe) -eq $new -and (Ready) } 30000) -and (Pet) -eq $none); $over = Until { -not (Test-Path "$dir\.update") } 25000; Check 'a copy that was installed elsewhere keeps its version in the list' ($over -and (Listed) -eq '0.1.0')
 
     # As on a stick: the folder is a whole drive.
     [void][U]::PostMessageW((Panel), 0x10, $none, $none); [void](Until { (Ours).Count -eq 0 } 12000); Copy-Item "$made\old\pawsomepointer.exe" $exe -Force
@@ -121,7 +127,7 @@ try {
     Start-Process "${drive}:\pawsomepointer.exe"; [void](Until { (Pet) -ne $none }); Start-Process "${drive}:\pawsomepointer.exe"; [void](Until { Ready }); $i = 0; [void][U]::GetWindowThreadProcessId((Pet), [ref]$i); Go
     Check 'it works on a drive of its own' (Until { $j = 0; [void][U]::GetWindowThreadProcessId((Pet), [ref]$j); (Sum $exe) -eq $new -and (Ready) -and $j -and $j -ne $i } 30000)
 } finally {
-    [U]::Close(); foreach ($w in (Box), (Panel), (Pet)) { if ($w -ne $none) { [void][U]::PostMessageW($w, 0x10, $none, $none) } }
+    [U]::Close(); Remove-Item $entry -ErrorAction SilentlyContinue; foreach ($w in (Box), (Panel), (Pet)) { if ($w -ne $none) { [void][U]::PostMessageW($w, 0x10, $none, $none) } }
     [void](Until { (Ours).Count -eq 0 } 12000); Ours | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
     if ($drive) { subst "${drive}:" /d }
     for ($i = 0; $i -lt 20 -and (Test-Path $base); $i++) { Remove-Item $base -Recurse -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 200 }
