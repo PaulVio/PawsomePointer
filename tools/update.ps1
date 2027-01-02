@@ -40,6 +40,7 @@ public static class U { public struct R { public int l, t, r, b; }
 [void][U]::SetProcessDpiAwarenessContext([IntPtr](-4)); $none = [IntPtr]::Zero
 function Pet { [U]::FindWindowW('PawsomePointer', 'PawsomePointer') }
 function Panel { [U]::FindWindowW('PawsomePointerSettings', 'PawsomePointer') }
+function Menu { [U]::IsWindowVisible([U]::FindWindowW('#32768', [NullString]::Value)) }
 function Box { [U]::FindWindowW('#32770', 'PawsomePointer') }
 if ((Pet) -ne $none -or (Panel) -ne $none) { throw 'PawsomePointer is already running' }
 $bad = 0
@@ -89,8 +90,10 @@ try {
     Check 'and so are its files' ((Sum "$dir\paw-studio.exe") -eq (Sum "$made\old\paw-studio.exe") -and -not (Get-ChildItem $dir | Where-Object { $_.Name -match '\.(old|new)$' }))
 
     # The menu of the pet is open, so it cannot end. It must not do so later either.
-    Offer "$made\new"; Start-Process $exe; [void](Until { Ready }); [void][U]::PostMessageW((Pet), $menu, $none, [IntPtr]0x205); Go; $t = Answer
-    Check 'a pet that is busy is not replaced' ($t -match 'still waiting' -and (Sum $exe) -eq $old) $t
+    Offer "$made\new"; Start-Process $exe; [void](Until { Ready }); Start-Sleep -Milliseconds 800 # coming to the front the window closes a menu
+    [void][U]::PostMessageW((Pet), $menu, $none, [IntPtr]0x205); $open = Until { Menu }; Go; $pressed = Menu; $w = [Diagnostics.Stopwatch]::StartNew(); while ($w.ElapsedMilliseconds -lt 9000 -and (Menu)) { Start-Sleep -Milliseconds 50 }; $closed = $w.Elapsed.TotalSeconds; $t = Answer
+    # Any click of the mouse closes a menu, and then there is nothing to test.
+    Check 'a pet that is busy is not replaced' ($t -match 'still waiting' -and (Sum $exe) -eq $old) "$t (the menu was open: $open, when the button was pressed: $pressed, and for $('{0:N1}' -f $closed) s of 9)"
     [void][U]::PostMessageW((Pet), 0x1F, $none, $none); Start-Sleep -Milliseconds 1500; Check 'and stays when it is free again' ((Pet) -ne $none -and (Ready)); [void][U]::PostMessageW((Panel), 0x10, $none, $none); [void](Until { (Panel) -eq $none })
 
     Start-Process $exe; [void](Until { Ready }); Start-Sleep -Milliseconds 600; $before = Ours; Click 876 26; [U]::Slow = $true
@@ -102,6 +105,10 @@ try {
     Check 'the animals are untouched' ((Mine) -eq $mine); $c = [IO.File]::ReadAllText($cfg); Check 'so are the settings' ($c -match '(?m)^size = 150' -and $c -match '(?m)^pointer = "dot"')
     Check 'it cleans up after itself' (Until { -not (Test-Path "$dir\.update") -and -not (Get-ChildItem $dir | Where-Object { $_.Name -match '\.(old|new)$' }) } 25000) ((Get-ChildItem $dir -Force).Name -join ' ')
     $all = Ours; Check 'all that runs is the new one' (@($all | Where-Object { $before.ProcessId -contains $_.ProcessId }).Count -eq 0) "$($all.Count) processes"
+
+    # As if the power had failed while it was watching.
+    [void][U]::PostMessageW((Panel), 0x10, $none, $none); [void](Until { (Panel) -eq $none }); [void](New-Item -ItemType Directory -Force "$dir\.update"); Copy-Item $list "$dir\.update"; [IO.File]::WriteAllText("$dir\pawsomepointer.exe.old", 'x')
+    Start-Process $exe; Check 'what was left from an update that was cut off goes' (Until { -not (Test-Path "$dir\.update") -and -not (Test-Path "$dir\pawsomepointer.exe.old") } 8000)
 
     # Once more without a pet.
     [void][U]::PostMessageW((Panel), 0x10, $none, $none); [void][U]::PostMessageW((Pet), 0x10, $none, $none); [void](Until { (Ours).Count -eq 0 } 8000)

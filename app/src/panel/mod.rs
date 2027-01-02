@@ -584,7 +584,8 @@ impl Panel {
         match n {
             News::Found(offer) => { self.page.step = offer.as_ref().map_or(Step::Newest, |o| Step::Found(o.version.clone())); self.offer = offer; }
             News::Far(n) => self.page.step = Step::Loading(n),
-            News::Fetched => self.page.step = Step::Installing,
+            // It may have been closed meanwhile and wait for the pet. Now it has to stay until the new program has taken over.
+            News::Fetched => (self.page.step, self.close) = (Step::Installing, false),
             News::Done => self.close = true,
             News::Bad(t) => { self.page.step = Step::Ask; self.draw(); complain(&t.say(self.page.settings.language)); }
         }

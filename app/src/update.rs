@@ -9,6 +9,7 @@ use std::{fs, io::{self, Write}, os::windows::fs::OpenOptionsExt, path::{Path, P
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows_sys::Win32::Networking::WinHttp::*;
 use windows_sys::Win32::Security::Cryptography::*;
+use windows_sys::Win32::System::Diagnostics::Debug::{SetErrorMode, SEM_NOGPFAULTERRORBOX};
 use windows_sys::Win32::System::Threading::*;
 
 /// Only tools/update.ps1 builds with other ones, to have a place, a key and a version to try it all with.
@@ -17,7 +18,7 @@ const KEYS: &str = match option_env!("PAW_TEST_KEYS") { Some(k) => k, None => in
 pub const OWN: &str = match option_env!("PAW_TEST_VERSION") { Some(v) => v, None => env!("CARGO_PKG_VERSION") };
 
 /// Ends the new pet with an error, for the same script.
-pub fn fail_if_asked() { if option_env!("PAW_TEST_FAILS").is_some() { std::thread::sleep(Duration::from_secs(2)); std::process::exit(1); } }
+pub fn fail_if_asked() { if option_env!("PAW_TEST_FAILS").is_some() { std::thread::sleep(Duration::from_secs(2)); panic!(); } }
 
 const PROGRAM: &str = "pawsomepointer.exe";
 const ROOM: &str = ".update";
@@ -29,15 +30,16 @@ const MOST: (usize, usize) = (16 * 1024, 64 * 1024 * 1024);
 pub enum Step { Ask, Looking, Newest, Found(String), Loading(u32), Installing }
 
 #[derive(Debug, PartialEq)]
-pub enum Trouble { Offline(String), Forged, Folder(String), Deaf, Unfit }
+pub enum Trouble { Offline(String), Forged, Folder(String), Deaf, Unfit, Stuck }
 impl Trouble {
     pub fn say(&self, t: Language) -> String {
         match self {
             Trouble::Offline(e) => format!("{}\n\n{e}", t.say("ต่อ GitHub ไม่ได้ ลองใหม่ทีหลัง", "GitHub could not be reached. Try again later.")),
             Trouble::Forged => t.say("ไฟล์อัปเดตไม่ครบหรือไม่ใช่ของแท้ จึงไม่ได้ติดตั้ง", "The update is incomplete or not genuine. Nothing was installed.").into(),
             Trouble::Folder(e) => format!("{}\n\n{e}", t.say("เขียนไฟล์ในโฟลเดอร์ของโปรแกรมไม่ได้ ยังใช้รุ่นเดิมอยู่", "The files in the folder of the program could not be changed. It is still the old version.")),
-            Trouble::Deaf => t.say("PawsomePointer ยังรอคำตอบในกล่องข้อความอยู่ ตอบก่อนแล้วลองใหม่", "PawsomePointer is still waiting for an answer in a message. Answer it, then try again.").into(),
+            Trouble::Deaf => t.say("PawsomePointer ยังรอคำตอบในกล่องข้อความอยู่ ตอบก่อน แล้วลองใหม่จากหน้าตั้งค่า", "PawsomePointer is still waiting for an answer in a message. Answer it, then try again from the settings.").into(),
             Trouble::Unfit => t.say("รุ่นใหม่เปิดบนเครื่องนี้ไม่ได้ จึงใช้รุ่นเดิมต่อ", "The new version does not start on this computer. The old one stays.").into(),
+            Trouble::Stuck => t.say("รุ่นใหม่เปิดบนเครื่องนี้ไม่ได้ และเปลี่ยนกลับไม่สำเร็จ ให้ดาวน์โหลดโปรแกรมมาวางทับในโฟลเดอร์เดิม ตัวละครและการตั้งค่ายังอยู่ครบ", "The new version does not start on this computer, and the old one could not be brought back. Download the program and put it into the same folder. Your characters and settings are still there.").into(),
         }
     }
 }
@@ -237,12 +239,14 @@ fn swap(room: &Path, home: &Path, names: &[&str]) -> io::Result<()> {
     }
     Ok(())
 }
-/// Brings back what was there before. What was not there goes.
-fn undo(home: &Path, names: &[&str]) {
-    for n in names.iter().rev() {
+/// Brings back what was there before. What was not there goes. The program first: if it has to stay, so do the others. Returns whether it is the old one again.
+fn undo(home: &Path, names: &[&str]) -> bool {
+    for n in names.iter().filter(|n| **n == PROGRAM).chain(names.iter().filter(|n| **n != PROGRAM)) {
         let (now, old) = (home.join(n), home.join(format!("{n}.old")));
-        let _ = patiently(|| if old.exists() { fs::rename(&old, &now) } else { fs::remove_file(&now) });
+        let did = patiently(|| if old.exists() { fs::rename(&old, &now) } else { fs::remove_file(&now) });
+        if did.is_err() && *n == PROGRAM { return false; }
     }
+    true
 }
 
 /// `--install`: this is the new program, and still in the folder where it was put. `window` is the process that has started it.
@@ -264,7 +268,9 @@ pub fn install(window: u32, pet: bool) {
     let Some(offer) = fs::read(room.join("update.txt")).ok().and_then(|l| read(&l, KEYS)) else { return back(Trouble::Forged) };
     let names: Vec<&str> = offer.files.iter().map(|f| f.2.as_str()).collect();
     if let Err(e) = swap(&room, home, &names) { return back(Trouble::Folder(e.to_string())); }
-    // One that fails at once was no improvement.
+    // One that fails at once was no improvement. It has to end then, and not wait while Windows writes a report about it.
+    // SAFETY: a number. What is started from here inherits it.
+    unsafe { SetErrorMode(SEM_NOGPFAULTERRORBOX); }
     let all: Vec<_> = ["--updated", "--settings --updated"][!pet as usize..].iter().map(|what| arrow::launch(&program, what)).collect();
     let bad = |p: &io::Result<HANDLE>| p.as_ref().map_or(true, |p| ended(*p, 0).is_some_and(|code| code != 0));
     let failed = (0..60).any(|_| { std::thread::sleep(Duration::from_millis(100)); all.iter().any(bad) });
@@ -272,7 +278,11 @@ pub fn install(window: u32, pet: bool) {
         // SAFETY: handles of ours. As long as one of them runs its file cannot be changed back.
         unsafe { if failed { TerminateProcess(p, 1); WaitForSingleObject(p, 5_000); } CloseHandle(p); }
     }
-    if failed { undo(home, &names); drop(one); return back(Trouble::Unfit); }
+    if failed {
+        let old = undo(home, &names);
+        drop(one);
+        return if old { back(Trouble::Unfit) } else { complain(&Trouble::Stuck.say(say)) };
+    }
     for n in &names { let old = home.join(format!("{n}.old")); let _ = patiently(|| if old.exists() { fs::remove_file(&old) } else { Ok(()) }); }
 }
 
@@ -282,7 +292,11 @@ pub fn tidy(home: PathBuf) {
     std::thread::spawn(move || for _ in 0..30 {
         std::thread::sleep(Duration::from_secs(1));
         let (room, wanted) = (home.join(ROOM), WANTED.lock().unwrap());
-        if *wanted || !room.exists() || lock(&room).is_ok() && fs::remove_dir_all(&room).is_ok() { return; }
+        if *wanted || !room.exists() { return; }
+        if lock(&room).is_err() { continue; }
+        // The power may have failed before the others were removed.
+        if let Some(offer) = fs::read(room.join("update.txt")).ok().and_then(|l| read(&l, KEYS)) { for f in offer.files { for end in [".old", ".new"] { let _ = fs::remove_file(home.join(format!("{}{end}", f.2))); } } }
+        if fs::remove_dir_all(&room).is_ok() { return; }
     });
 }
 
@@ -363,6 +377,17 @@ mod tests {
         assert!(NAMES.iter().all(|n| read(n) == "new") && read("config.toml") == "mine" && read("pawsomepointer.exe.old") == "old");
         undo(&t.0, &NAMES);
         assert_eq!(there(&t), before);
+    }
+    #[test]
+    fn if_the_program_cannot_change_back_nothing_does() {
+        let t = old_and_new("stuck");
+        swap(&t.0.join(ROOM), &t.0, &NAMES).unwrap();
+        let after = there(&t);
+        let held = fs::OpenOptions::new().read(true).share_mode(1).open(t.0.join(PROGRAM)).unwrap();
+        assert!(!undo(&t.0, &NAMES), "it has to say so");
+        drop(held);
+        assert_eq!(there(&t), after, "half of each would be worse");
+        assert!(undo(&t.0, &NAMES));
     }
     #[test]
     fn if_one_file_cannot_be_changed_none_is() {

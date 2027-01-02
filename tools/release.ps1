@@ -10,6 +10,8 @@ $version = [regex]::Match([IO.File]::ReadAllText("$root\Cargo.toml"), '(?m)^vers
 if (-not $Out) { $Out = "$root\out" }; $Out = [IO.Path]::GetFullPath($Out); if (-not $Key) { $Key = "$root-keys\update.key" }
 if (Get-ChildItem Env:PAW_TEST_*) { throw 'a program for tools/update.ps1 would come out: remove the variables PAW_TEST_*' }
 if (-not (Test-Path "$root\compat\$version\config.toml")) { throw "compat\$version is missing. Later versions are tested with it, see compat\README.md" }
+$tag = git -C $root tag --list "v$version"
+if ($tag -and (git -C $root rev-parse "$tag^{commit}") -ne (git -C $root rev-parse HEAD)) { throw "$version has been given out already: raise the version in Cargo.toml" }
 . (Join-Path $PSScriptRoot 'keys.ps1')
 if (-not (Test-Path $Key)) { throw "there is no key at $Key" }
 if ([IO.File]::ReadAllLines("$root\app\update-keys.txt") -notcontains (Get-Public (Get-Key $Key))) { throw 'the programs out there do not know this key' }

@@ -108,7 +108,8 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
         WM_HOTKEY => { if shortcut::pressed() { PostThreadMessageW(GetCurrentThreadId(), MENU, 0, 0); } 0 }
         // Only while a menu is open: otherwise `Mouse::drain` takes these.
         WM_INPUT => { input::read(l, |e| if matches!(e, input::Event::Click(_)) { shortcut::clicked(hwnd); }); DefWindowProcW(hwnd, message, w, l) }
-        WM_CLOSE | WM_DESTROY => { PostQuitMessage(0); 0 }
+        // Not when it is destroyed: that is the end anyway, and a message that still has to be shown would close at once.
+        WM_CLOSE => { PostQuitMessage(0); 0 }
         // Windows shuts down, or an installer closes everything it is about to replace. Staying would look like a crash.
         WM_ENDSESSION if w != 0 => { PostQuitMessage(0); 0 }
         WM_SETTINGCHANGE if w == SPI_SETCURSORS as usize => { POINTERS.store(true, Relaxed); 0 }
@@ -171,8 +172,8 @@ impl Choices {
         }
     }
     fn take(&mut self, mut s: Settings) {
-        // It has not heard yet who stands in for the one that is missing.
-        if !self.rolled && self.missing.as_ref() == Some(&s.character) { s.character = self.settings.character.clone(); }
+        // It has not heard yet who stands in for the one that is missing. Unless that one is back, and was chosen on purpose.
+        if !self.rolled && self.missing.as_ref() == Some(&s.character) && load(&s.character).is_err() { s.character = self.settings.character.clone(); }
         if s.character != self.settings.character || self.rolled { self.missing = None; }
         self.settings = s;
     }
@@ -512,6 +513,16 @@ mod tests {
         assert!(c.settings.character == "som" && c.settings.size == 96, "it would complain once more, and forget the one that was chosen");
         assert_eq!(c.kept().character, "nobody");
         assert!(matches!(c.untold(), Some(Note::State { settings, .. }) if settings.character == "som"), "the window has to hear who stands in");
+    }
+    #[test]
+    fn a_missing_one_can_be_chosen_again_once_it_is_back() {
+        let _one = FILE.lock().unwrap();
+        let mut c = Choices { missing: Some("back-again".into()), ..some() };
+        let text = shelf::BUILT_IN[0].1.replacen("id = \"som\"", "id = \"back-again\"", 1);
+        let file = shelf::install(&text, &folder(), false).unwrap();
+        c.heed(Note::Set { settings: Settings { character: "back-again".into(), ..Settings::default() }, fresh: false }, 0.0);
+        std::fs::remove_file(file).unwrap();
+        assert!(c.settings.character == "back-again" && c.missing.is_none());
     }
     #[test]
     fn a_slider_ends_by_itself_when_the_window_has_gone() {
