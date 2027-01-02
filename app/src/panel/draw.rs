@@ -326,7 +326,7 @@ impl Draw<'_> {
             }
             Id::Hide(k) => self.switch(c, id, at, [p.settings.fade_when_typing, p.settings.hide_on_full_screen, p.settings.hide_from_screenshots][k]),
             Id::Guide => self.link(c, id, at, s.guide),
-            Id::Update => if matches!(p.step, Step::Found(_)) { c.round(at, 18.0, self.lit(id, l.on)); self.write(c, &p.update(), x, y, 0.5, 15.0, BOLD, l.ont); } else { self.link(c, id, at, &p.update()); }
+            Id::Update => if matches!(p.step, Step::Found(_)) { c.round(at, 18.0, self.lit(id, l.pick)); self.write(c, &p.update(), x, y, 0.5, 15.0, BOLD, l.ink); } else { self.link(c, id, at, &p.update()); }
             Id::Reset => self.link(c, id, at, s.reset),
             Id::Quit => { c.round(at, 18.0, self.lit(id, l.page)); self.write(c, s.quit, x, y, 0.5, 15.0, STRONG, l.ink); }
             _ => {}
