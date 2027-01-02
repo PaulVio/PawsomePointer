@@ -7,6 +7,16 @@
 #define Name "PawsomePointer"
 #define Exe "pawsomepointer.exe"
 
+; The names of all that is brought.
+#define Names ""
+#define Found 0
+#define More 0
+#sub AddName
+  #expr Names = Names + FindGetFileName(Found) + "|"
+#endsub
+#for {Found = More = FindFirst(From + "\*", 0); More; More = FindNext(Found)} AddName
+#expr FindClose(Found)
+
 [Setup]
 AppId={#Name}
 AppName={#Name}
@@ -20,8 +30,8 @@ OutputBaseFilename={#Name}-Setup-{#Version}
 PrivilegesRequired=lowest
 DefaultDirName={autopf}\{#Name}
 DirExistsWarning=no
-; An upgrade goes where the last one is: the characters are there.
-DisableDirPage=auto
+; See ShouldSkipPage.
+DisableDirPage=no
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
 ArchitecturesAllowed=x64compatible
@@ -72,8 +82,8 @@ en.Busy=PawsomePointer is waiting for an answer in a message or a menu. Answer i
 th.Busy=PawsomePointer ยังรอคำตอบในกล่องข้อความหรือเมนูอยู่ ตอบก่อนแล้วลองใหม่
 en.Other=Another copy of PawsomePointer is running. Quit it from its icon next to the clock, then try again.
 th.Other=มี PawsomePointer อีกชุดเปิดอยู่ ปิดจากไอคอนข้างนาฬิกาก่อนแล้วลองใหม่
-en.Strange=There are other files in this folder. Choose another one.
-th.Strange=โฟลเดอร์นี้มีไฟล์อื่นอยู่ เลือกโฟลเดอร์อื่น
+en.Strange=There are files of another program in this folder. Choose another one.
+th.Strange=โฟลเดอร์นี้มีไฟล์ของโปรแกรมอื่นอยู่ เลือกโฟลเดอร์อื่น
 en.Elsewhere=PawsomePointer is installed in another folder already:%n%1%n%nInstall it there, or uninstall it first.
 th.Elsewhere=มี PawsomePointer ติดตั้งอยู่ในโฟลเดอร์อื่นแล้ว%n%1%n%nติดตั้งทับที่นั่น หรือถอนของเดิมก่อน
 en.Keep=Keep your characters and settings?
@@ -97,6 +107,12 @@ Filename: "{app}\{#Exe}"; Description: "{cm:LaunchProgram,{#Name}}"; Flags: nowa
 [UninstallDelete]
 ; What an update leaves if the power fails.
 Type: filesandordirs; Name: "{app}\.update"
+#sub Leftovers
+Type: files; Name: "{app}\{#FindGetFileName(Found)}.old"
+Type: files; Name: "{app}\{#FindGetFileName(Found)}.new"
+#endsub
+#for {Found = More = FindFirst(From + "\*", 0); More; More = FindNext(Found)} Leftovers
+#expr FindClose(Found)
 
 [Code]
 const
@@ -130,7 +146,7 @@ function Quit: Boolean;
 var
   Code: Integer;
 begin
-  Result := not (Exec(ExpandConstant('{app}\{#Exe}'), '--quit', '', SW_SHOWNORMAL, ewWaitUntilTerminated, Code) and (Code = 1));
+  Result := not (Exec(ExpandConstant('{app}\{#Exe}'), '--quit', '', SW_SHOWNORMAL, ewWaitUntilTerminated, Code) and (Code = 75));
   if Result then
     WaitUntilFree(ExpandConstant('{app}\{#Exe}'));
 end;
@@ -148,21 +164,35 @@ begin
     WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
 end;
 
-{ Files of others would be replaced, and deleted one day. What was kept when it was removed is not strange. }
+{ Where it is installed, if that folder is still there. }
+function Home: String;
+begin
+  if not RegQueryStringValue(HKCU, Entry, 'InstallLocation', Result) or not DirExists(Result) then
+    Result := '';
+  Result := RemoveBackslash(Result);
+end;
+
+{ An upgrade goes where the last one is: the characters are there. }
+function ShouldSkipPage(Page: Integer): Boolean;
+begin
+  Result := (Page = wpSelectDir) and (Home <> '');
+end;
+
+{ Files of others that have one of our names would be replaced, and deleted one day. Any others may be there: somebody makes characters. }
 function IsStrange(Folder: String): Boolean;
 var
-  Found: TFindRec;
+  Names, Name: String;
 begin
   Result := False;
-  if not FileExists(Folder + '\{#Exe}') and FindFirst(Folder + '\*', Found) then
-    try
-      repeat
-        if (Found.Name <> '.') and (Found.Name <> '..') and (CompareText(Found.Name, 'config.toml') <> 0) and (CompareText(Found.Name, 'config.new') <> 0) and (CompareText(Found.Name, 'characters') <> 0) then
-          Result := True;
-      until Result or not FindNext(Found);
-    finally
-      FindClose(Found);
-    end;
+  if FileExists(Folder + '\{#Exe}') or FileExists(Folder + '\unins000.exe') or (CompareText(Folder, Home) = 0) then
+    Exit;
+  Names := '{#Names}';
+  while Names <> '' do begin
+    Name := Copy(Names, 1, Pos('|', Names) - 1);
+    Delete(Names, 1, Length(Name) + 1);
+    if FileExists(Folder + '\' + Name) then
+      Result := True;
+  end;
 end;
 
 function NextButtonClick(Page: Integer): Boolean;
@@ -172,15 +202,19 @@ begin
     SuppressibleMsgBox(CustomMessage('Strange'), mbError, MB_OK, IDOK);
 end;
 
+var
+  Brought: String;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Old, New: Int64;
   There: String;
 begin
+  There := Home;
   { Only with /DIR= does it come to these two without the page. }
   if IsStrange(ExpandConstant('{app}')) then
     Result := CustomMessage('Strange')
-  else if RegQueryStringValue(HKCU, Entry, 'InstallLocation', There) and FileExists(AddBackslash(There) + '{#Exe}') and (CompareText(RemoveBackslash(There), ExpandConstant('{app}')) <> 0) then
+  else if (There <> '') and FileExists(There + '\{#Exe}') and (CompareText(There, ExpandConstant('{app}')) <> 0) then
     Result := FmtMessage(CustomMessage('Elsewhere'), [There])
   else if Installed(Old) then
     if StrToVersion('{#Version}', New) and (ComparePackedVersion(Old, New) > 0) then
@@ -189,6 +223,14 @@ begin
       Result := CustomMessage('Busy');
   if (Result = '') and CheckForMutexes('{#Name}') then
     Result := CustomMessage('Other');
+  { The entry is made anew, and would lose this. }
+  RegQueryStringValue(HKCU, Entry, 'UpdateFiles', Brought);
+end;
+
+procedure CurStepChanged(Step: TSetupStep);
+begin
+  if (Step = ssPostInstall) and (Brought <> '') then
+    RegWriteStringValue(HKCU, Entry, 'UpdateFiles', Brought);
 end;
 
 function HasOwn: Boolean;
@@ -211,11 +253,13 @@ begin
   for I := 1 to Length(Name) do
     if Pos(Lowercase(Name[I]), 'abcdefghijklmnopqrstuvwxyz0123456789._-') = 0 then
       Result := False;
+  { Windows does not see a dot at the end. }
+  if Result and (Name[Length(Name)] = '.') then
+    Result := False;
 end;
 
 var
   Forget: Boolean;
-  Brought: String;
 
 { What came with updates, and not with an installer. }
 procedure DeleteBrought;

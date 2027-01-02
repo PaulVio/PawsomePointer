@@ -82,7 +82,8 @@ fn main() {
         // See update.rs.
         ["--check"] => std::process::exit(!update::check() as i32),
         // See tools/setup/setup.iss.
-        ["--quit"] => std::process::exit(!link::end_all() as i32),
+        // 1 is what a program ends with that somebody else has ended.
+        ["--quit"] => std::process::exit(if link::end_all() { 0 } else { 75 }),
         ["--install", window, pet] => return update::install(window.parse().unwrap_or(0), pet == "pet"),
         ["--settings", "--updated"] => return panel::run(Start::Updated),
         // Whoever has started this brings the old one back if it fails, and says so.

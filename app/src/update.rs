@@ -170,9 +170,10 @@ fn lock(room: &Path) -> io::Result<fs::File> { fs::OpenOptions::new().write(true
 fn write(file: &Path, bytes: &[u8]) -> io::Result<()> { let mut f = fs::File::create(file)?; f.write_all(bytes)?; f.sync_all() }
 /// Virus scanners hold on to a program that is new, and the guard of the arrow ends a moment after the pet.
 fn patiently(mut what: impl FnMut() -> io::Result<()>) -> io::Result<()> {
-    for _ in 0..50 { match what() { Err(e) if matches!(e.raw_os_error(), Some(5 | 32 | 33)) => std::thread::sleep(Duration::from_millis(100)), other => return other } }
+    for _ in 0..50 { match what() { Err(e) if is_held(&e) => std::thread::sleep(Duration::from_millis(100)), other => return other } }
     what()
 }
+fn is_held(e: &io::Error) -> bool { matches!(e.raw_os_error(), Some(5 | 32 | 33)) }
 
 /// Whether there are new files that are still needed. Held while the folder is emptied or removed.
 static WANTED: Mutex<bool> = Mutex::new(false);
@@ -290,10 +291,12 @@ pub fn install(window: u32, pet: bool) {
     for n in &names { let old = home.join(format!("{n}.old")); let _ = patiently(|| if old.exists() { fs::remove_file(&old) } else { Ok(()) }); }
 }
 
-/// Whether nobody is at work in the folder with the new files, or has just finished. For the installer.
+/// Whether nobody is at work in the folder with the new files, or finishes soon. For the installer.
+/// The new program holds the lock only from when the old window has ended, but it runs before that, and nobody may write to one that runs.
 pub fn is_over() -> bool {
     let room = link::own_home().join(ROOM);
-    !room.exists() || (0..2).any(|_| patiently(|| lock(&room).map(drop)).is_ok())
+    let free = || { lock(&room)?; fs::OpenOptions::new().write(true).open(room.join(PROGRAM)).map(drop) };
+    !room.exists() || (0..3).any(|_| !patiently(free).is_err_and(|e| is_held(&e)))
 }
 
 /// The entry in the list of programs that Windows keeps. It is the installer that made it, see tools/setup/setup.iss.

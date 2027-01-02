@@ -9,7 +9,7 @@ $Dir = "$base\My $([char]0x0E41)$([char]0x0E21)$([char]0x0E27)\PawsomePointer"; 
 Add-Type -AssemblyName System.Drawing
 Add-Type @'
 using System;using System.Text;using System.Runtime.InteropServices;
-public static class W { public struct R { public int l, t, r, b; }
+public static class W { public struct P { public int x, y; } public struct R { public int l, t, r, b; }
   [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowW(string c,string t);
   [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr h,out int p);
   [DllImport("user32.dll")] public static extern bool PostThreadMessageW(int t,uint m,IntPtr w,IntPtr l);
@@ -22,9 +22,11 @@ public static class W { public struct R { public int l, t, r, b; }
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, IntPtr e);
   [DllImport("user32.dll")] public static extern void SwitchToThisWindow(IntPtr h, bool tab);
+  [DllImport("user32.dll")] public static extern bool GetCursorPos(out P p);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr c); }
 '@
-[void][W]::SetProcessDpiAwarenessContext([IntPtr](-4))
+[void][W]::SetProcessDpiAwarenessContext([IntPtr](-4)); $mouse = New-Object W+P; [void][W]::GetCursorPos([ref]$mouse)
 function Pet { [W]::FindWindowW('PawsomePointer', 'PawsomePointer') }
 function Panel { [W]::FindWindowW('PawsomePointerSettings', 'PawsomePointer') }
 function Dialog { [W]::FindWindowW('#32770', 'PawsomePointer') }
@@ -37,7 +39,8 @@ function Wide($h) { $r = Rect $h; $r.r - $r.l }
 # Places are in the points of the design, 1000 by 672.
 function At($x, $y) { $z = (Wide $script:h) / 1000; [IntPtr]([int]($x * $z) -bor ([int]($y * $z) -shl 16)) }
 function Down($x, $y) { [void][W]::PostMessageW($script:h, 0x200, [IntPtr]0, (At $x $y)); [void][W]::PostMessageW($script:h, 0x201, [IntPtr]1, (At $x $y)) }
-function Pull($x, $y) { [void][W]::PostMessageW($script:h, 0x200, [IntPtr]1, (At $x $y)) }
+# The real mouse goes along, as in a hand: Windows tells the window of it by itself whenever something moves below it.
+function Pull($x, $y) { $r = Rect $script:h; $z = ($r.r - $r.l) / 1000; [void][W]::SetCursorPos($r.l + $x * $z, $r.t + $y * $z); [void][W]::PostMessageW($script:h, 0x200, [IntPtr]1, (At $x $y)) }
 function Up($x, $y) { [void][W]::PostMessageW($script:h, 0x202, [IntPtr]0, (At $x $y)) }
 function Click($x, $y, $ms = 250) { Down $x $y; Up $x $y; Start-Sleep -Milliseconds $ms }
 function Key($k, $ms = 120) { [void][W]::PostMessageW($script:h, 0x100, [IntPtr]$k, [IntPtr]0); Start-Sleep -Milliseconds $ms }
@@ -131,7 +134,7 @@ try {
     Click 215 26; Check 'and calls it back' (Until { (Pet) -ne [IntPtr]::Zero -and [W]::IsWindowVisible((Pet)) }); Start-Sleep -Milliseconds 500; Check 'as it was set' ((Wide (Pet)) -lt $size * 0.6) (Wide (Pet))
     [void][W]::PostMessageW((Pet), 0x10, [IntPtr]0, [IntPtr]0); Check 'the pet quits, and the window with it' (Until { @(Get-Process pawsomepointer -ErrorAction SilentlyContinue).Count -eq 0 })
 }
-finally {
+finally { [void][W]::SetCursorPos($mouse.x, $mouse.y);
     Get-Process pawsomepointer -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$Dir\pawsomepointer.exe" } | Stop-Process
     Start-Sleep -Milliseconds 500
     if (-not $mine -and (Starts)) { Remove-ItemProperty $run PawsomePointer }

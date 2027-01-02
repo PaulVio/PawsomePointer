@@ -43,7 +43,7 @@ try {
     foreach ($v in @('0.1.0', 'old'), @('9.9.9', 'new')) { & $iscc /Qp "/DVersion=$($v[0])" "/DFrom=$made\$($v[1])" "/O$box" "$root\tools\setup\setup.iss"; if ($LASTEXITCODE) { throw 'the installer was not made' } }
 
     [void](New-Item -ItemType Directory "$box\theirs"); [IO.File]::WriteAllText("$box\theirs\LICENSE", 'theirs')
-    $code = Install '0.1.0' "/DIR=$box\theirs"; Check 'files of others are not replaced' ($code -ne 0 -and [IO.File]::ReadAllText("$box\theirs\LICENSE") -eq 'theirs' -and @(Get-ChildItem "$box\theirs").Count -eq 1) "exit $code"
+    $code = Install '9.9.9' "/DIR=$box\theirs"; Check 'files of others are not replaced' ($code -ne 0 -and [IO.File]::ReadAllText("$box\theirs\LICENSE") -eq 'theirs' -and @(Get-ChildItem "$box\theirs").Count -eq 1) "exit $code"
 
     $code = Install '0.1.0'
     Check 'it installs without an administrator' ($code -eq 0 -and (Test-Path $exe) -and (Test-Path "$dir\paw-studio.exe")) "exit $code"
@@ -70,16 +70,20 @@ try {
 
     # Left by an update that was cut off. Before it changes anything it puts down what it brings.
     Set-ItemProperty $entry UpdateFiles 'LICENSE|paw-studio.exe|pawsomepointer.exe'; [IO.File]::WriteAllText("$dir\LICENSE.new", 'x')
+    # Saved next to the program, as the guide says.
+    Copy-Item "$root\compat\0.1.0\characters\rolled-1.toml" "$dir\mochi.toml"; [IO.File]::WriteAllText("$dir\mochi.png", 'x')
     [void](New-Item -ItemType Directory "$dir\.update"); [IO.File]::WriteAllText("$dir\.update\update.txt", 'x'); [IO.File]::WriteAllText("$dir\pawsomepointer.exe.old", 'x')
     Remove '/VERYSILENT /SUPPRESSMSGBOXES'
     Check 'it can be removed while it runs' ((Gone) -and (Count) -eq 0 -and -not (Test-Path $link) -and -not (Starts))
-    Check 'only what is yours stays' ((Until { -not (Get-ChildItem $dir -Force | Where-Object { $_.Name -notin 'characters', 'config.toml' }) }) -and (Mine) -eq $mine) ((Get-ChildItem $dir -Force).Name -join ' ')
+    Check 'only what is yours stays' ((Until { -not (Get-ChildItem $dir -Force | Where-Object { $_.Name -notin 'characters', 'config.toml', 'mochi.toml', 'mochi.png' }) }) -and (Mine) -eq $mine) ((Get-ChildItem $dir -Force).Name -join ' ')
 
-    $code = Install '9.9.9'; Check 'installed again it is all there' ($code -eq 0 -and (Mine) -eq $mine)
+    $code = Install '9.9.9'; Check 'installed again it is all there' ($code -eq 0 -and (Mine) -eq $mine) "exit $code"; Remove-Item "$dir\mochi.*"
     # One that does not start any more: it can be repaired, and it can be removed. Its first instructions are now: end with 5.
     function Break-It { $b = [IO.File]::ReadAllBytes($exe); $pe = [BitConverter]::ToInt32($b, 60); $entryAt = [BitConverter]::ToInt32($b, $pe + 40); $s = $pe + 24 + [BitConverter]::ToInt16($b, $pe + 20)
         for ($i = 0; $i -lt [BitConverter]::ToInt16($b, $pe + 6); $i++) { $v, $n, $f = (12, 8, 20 | ForEach-Object { [BitConverter]::ToInt32($b, $s + 40 * $i + $_) }); if ($entryAt -ge $v -and $entryAt -lt $v + $n) { [byte[]](0xB8, 5, 0, 0, 0, 0xC3) | ForEach-Object { $at = $entryAt - $v + $f } { $b[$at++] = $_ } } }; [IO.File]::WriteAllBytes($exe, $b); (Start-Process $exe '--quit' -Wait -PassThru).ExitCode }
     $with = Break-It; $code = Install '9.9.9'; Check 'one that does not start can be repaired' ($with -eq 5 -and $code -eq 0 -and (Sum $exe) -eq (Sum "$made\new\pawsomepointer.exe")) "it ended with $with, exit $code"
+    Remove-Item $exe; $code = Install '9.9.9'; Check 'and so can one that was taken away' ($code -eq 0 -and (Test-Path $exe)) "exit $code"
+    [IO.File]::WriteAllText($exe, 'no program'); $code = Install '9.9.9'; Check 'or is no program any more' ($code -eq 0 -and (Sum $exe) -eq (Sum "$made\new\pawsomepointer.exe")) "exit $code"
     $with = Break-It; Remove '/VERYSILENT /SUPPRESSMSGBOXES'; Check 'and removed' ($with -eq 5 -and (Gone) -and -not (Test-Path $exe)); $code = Install '9.9.9'
     [void](New-Item -ItemType Directory "$box\own"); Copy-Item "$made\new\pawsomepointer.exe" "$box\own"; Start-Process "$box\own\pawsomepointer.exe"; [void](Until { (Pet) -ne $none }); Start-Sleep -Milliseconds 500
     $code = Install '9.9.9'; Check 'another copy that runs is left alone' ($code -ne 0 -and (Pet) -ne $none) "exit $code"
@@ -90,6 +94,10 @@ try {
     function Update-It { Get-Process pawsomepointer -ErrorAction SilentlyContinue | Wait-Process -Timeout 15; [void](New-Item -ItemType Directory -Force "$dir\.update"); Copy-Item "$box\more\*" "$dir\.update"; New-Update '9.9.9' "$box\more" $box "$made\trial.key"; Copy-Item "$box\update.txt" "$dir\.update"; Start-Process "$dir\.update\pawsomepointer.exe" '--install 0 rest'; [void](Until { (Panel) -ne $none }) }
     Set-ItemProperty $entry DisplayVersion '0.1.0'; Update-It; [void](Until { -not (Test-Path "$dir\.update") } 20000)
     Check 'it still updates itself' ((Test-Path "$dir\extra.txt") -and (Entry DisplayVersion) -eq '9.9.9' -and (Entry UpdateFiles) -match 'extra\.txt') (Entry UpdateFiles)
+    # If it is cut off before that, the next window does it.
+    Start-Process $exe '--quit' -Wait; Set-ItemProperty $entry DisplayVersion '0.1.0'; [void](New-Item -ItemType Directory -Force "$dir\.update"); Copy-Item "$box\update.txt" "$dir\.update"; Start-Process $exe '--settings'; [void](Until { -not (Test-Path "$dir\.update") } 20000)
+    Check 'an update that was cut off is finished by the next window' ((Entry DisplayVersion) -eq '9.9.9') (Entry DisplayVersion)
+    $code = Install '9.9.9'; Check 'the installer does not forget what updates brought' ($code -eq 0 -and (Entry UpdateFiles) -match 'extra\.txt') (Entry UpdateFiles)
     Start-Process $exe '--quit' -Wait; [IO.File]::WriteAllText("$dir\extra.txt.old", 'x'); [IO.File]::WriteAllText("$dir\LICENSE.new", 'x'); [IO.File]::WriteAllText("$dir\characters\mine.new", 'x')
     # And once more: it is still watching the new version when somebody removes it.
     Update-It; $watching = Test-Path "$dir\.update\lock"

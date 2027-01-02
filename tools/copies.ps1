@@ -25,7 +25,8 @@ function Box { $b = [C]::All('#32770'); if ($b.Count) { $b[0] } else { $none } }
 function Click($h, $x, $y, $ms = 400) { $r = New-Object C+R; [void][C]::GetWindowRect($h, [ref]$r); $z = ($r.r - $r.l) / 1000; $at = [IntPtr]([int]($x * $z) -bor ([int]($y * $z) -shl 16)); foreach ($m in 0x200, 0x201, 0x202) { [void][C]::PostMessageW($h, $m, [IntPtr][int]($m -eq 0x201), $at) }; Start-Sleep -Milliseconds $ms }
 function Shut($h) { if ($h -ne $none) { [void][C]::PostMessageW($h, 0x10, $none, $none) } }
 function Count { @(Get-Process pawsomepointer -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$base\*" }).Count }
-function Text($of) { [IO.File]::ReadAllText("$base\$of\config.toml") }
+# The pet may be writing it at this very moment.
+function Text($of) { for ($i = 0; ; $i++) { try { return [IO.File]::ReadAllText("$base\$of\config.toml") } catch { if ($i -ge 20) { throw }; Start-Sleep -Milliseconds 50 } } }
 # Ends all that this script has started.
 function Stop-Here { foreach ($c in '#32770', 'PawsomePointerSettings') { foreach ($h in [C]::All($c)) { Shut $h } }; Shut ([C]::FindWindowExW($none, $none, 'PawsomePointer', 'PawsomePointer')); [void](Until { (Count) -eq 0 } 8000) }
 $base = Join-Path ([IO.Path]::GetFullPath($env:TEMP)) "paw-copies-$PID"
