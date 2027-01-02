@@ -1,0 +1,20 @@
+# PawsomePointer 0.2.0
+# แก้เองได้ตอนปิด PawsomePointer แล้ว เพราะหน้าต่างตั้งค่าจะเขียนไฟล์นี้ใหม่ทั้งไฟล์
+# id ของตัวละคร เช่น som, mek, muek หรือที่อยู่ของไฟล์
+character = "mine-2"
+# ขนาดเป็นพิกเซลบนจอที่ไม่ขยาย (48 ถึง 400) ปกติ 128
+size = 171
+# calm, normal, eager หรือตัวเลข 0 ถึง 100
+speed = 73
+# ความทึบเป็น % (20 ถึง 100)
+opacity = 45
+# arrow, dot หรือ paw
+pointer = "paw"
+# thai หรือ english
+language = "thai"
+# ปุ่มลัดเรียกเมนู: ctrl+alt+shift+p (หรือ m, k, j) หรือ off
+menu_key = "ctrl+alt+shift+k"
+# จางลงตอนพิมพ์ / ซ่อนเมื่อมีโปรแกรมเต็มจอ / ซ่อนจากภาพจับหน้าจอ
+fade_when_typing = true
+hide_on_full_screen = false
+hide_from_screenshots = false

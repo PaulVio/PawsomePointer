@@ -1,0 +1,40 @@
+# rolled with paw-studio random --seed 4
+format = 1
+id = "random-4"
+name = "น้ำผึ้ง"
+name_en = "Honey"
+
+[body]
+length = 0.94
+girth = 1.07
+legs = 0.86
+
+[head]
+size = 1.09
+cheeks = 0.97
+muzzle = 0.95
+
+[ears]
+shape = "round"
+size = 1.08
+spread = 0.95
+
+[tail]
+shape = "fluffy"
+length = 1.02
+
+[coat]
+base = "#4A3A34"
+belly = "#FBF3E8"
+pattern = "tuxedo"
+pattern_color = "#4A3A34"
+fluff = 0
+inner_ear = "#D19C90"
+nose = "#D98C88"
+
+[eyes]
+color = "#C9772B"
+size = 1.03
+
+[motion]
+bounce = 0.73

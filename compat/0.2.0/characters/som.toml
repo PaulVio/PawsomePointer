@@ -1,0 +1,41 @@
+format = 1
+id = "som"
+name = "ส้ม"
+name_en = "Som"
+
+[body]
+length = 1.0
+girth = 1.0
+legs = 1.0
+
+[head]
+size = 1.0
+cheeks = 1.0
+muzzle = 1.0
+
+[ears]
+shape = "pointed"
+size = 1.0
+spread = 1.0
+
+[tail]
+shape = "thin"
+length = 1.0
+
+[coat]
+base = "#F2A04E"
+belly = "#FFF1DC"
+pattern = "tabby"
+pattern_color = "#D9772B"
+inner_ear = "#F7B9A8"
+nose = "#D9695F"
+
+[eyes]
+color = "#5E8C4A"
+size = 1.0
+
+[extras]
+collar = "#3E7CB1"
+
+[motion]
+bounce = 1.0

@@ -1,0 +1,40 @@
+# rolled with paw-studio random --seed 6
+format = 1
+id = "random-6"
+name = "ขนุน"
+name_en = "Jackfruit"
+
+[body]
+length = 1.04
+girth = 1.16
+legs = 0.98
+
+[head]
+size = 1.04
+cheeks = 0.97
+muzzle = 0.88
+
+[ears]
+shape = "floppy"
+size = 1.23
+spread = 1
+
+[tail]
+shape = "stub"
+length = 0.86
+
+[coat]
+base = "#F7F4F0"
+belly = "#FFFFFF"
+pattern = "patches"
+pattern_color = "#3A3538"
+fluff = 0
+inner_ear = "#EDB3AF"
+nose = "#C9665F"
+
+[eyes]
+color = "#C9772B"
+size = 0.99
+
+[motion]
+bounce = 1.04

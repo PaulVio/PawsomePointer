@@ -1,0 +1,43 @@
+# rolled with paw-studio random --seed 5
+format = 1
+id = "random-5"
+name = "เผือก"
+name_en = "Taro"
+
+[body]
+length = 0.9
+girth = 1.07
+legs = 0.85
+
+[head]
+size = 1.04
+cheeks = 1.15
+muzzle = 0.9
+
+[ears]
+shape = "long"
+size = 1.15
+spread = 0.91
+
+[tail]
+shape = "fluffy"
+length = 1.12
+
+[coat]
+base = "#FBF6EE"
+belly = "#FFFFFF"
+pattern = "patches"
+pattern_color = "#E0893A"
+fluff = 0
+inner_ear = "#F7B9A8"
+nose = "#D9695F"
+
+[eyes]
+color = "#C9772B"
+size = 1.04
+
+[extras]
+collar = "#E3B23C"
+
+[motion]
+bounce = 0.92

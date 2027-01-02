@@ -1,0 +1,40 @@
+# rolled with paw-studio random --seed 3
+format = 1
+id = "random-3"
+name = "โมจิ"
+name_en = "Mochi"
+
+[body]
+length = 1.15
+girth = 0.91
+legs = 1.11
+
+[head]
+size = 0.97
+cheeks = 1.15
+muzzle = 0.94
+
+[ears]
+shape = "round"
+size = 1.02
+spread = 0.94
+
+[tail]
+shape = "thin"
+length = 1.13
+
+[coat]
+base = "#FAF3E6"
+belly = "#FFFFFF"
+pattern = "patches"
+pattern_color = "#A9764C"
+fluff = 0
+inner_ear = "#F0B5A6"
+nose = "#B95B52"
+
+[eyes]
+color = "#C9772B"
+size = 1.1
+
+[motion]
+bounce = 0.88

@@ -100,7 +100,7 @@ dependencies = [
 
 [[package]]
 name = "paw-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "toml",
@@ -108,7 +108,7 @@ dependencies = [
 
 [[package]]
 name = "paw-studio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "paw-core",
  "png",
@@ -116,7 +116,7 @@ dependencies = [
 
 [[package]]
 name = "paw-ui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "paw-core",
  "windows-sys",
@@ -124,7 +124,7 @@ dependencies = [
 
 [[package]]
 name = "pawsomepointer"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "paw-core",
  "paw-ui",

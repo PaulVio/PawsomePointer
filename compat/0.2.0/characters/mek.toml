@@ -1,0 +1,37 @@
+# Bicolor ragdoll: head and body are one line, wider down to the hips, long smooth fur without points
+# White face with a dark patch round each eye, white before the ears, dark ears and tail, small blue eyes inside the patches
+format = 1
+id = "mek"
+name = "เมฆ"
+name_en = "Mek"
+
+[body]
+length = 1.3
+girth = 1.05
+neck = 1.0
+
+[head]
+size = 0.96
+cheeks = 0.88
+muzzle = 1.25
+
+[ears]
+shape = "curved"
+color = "#5A4C48"
+
+[tail]
+shape = "bushy"
+
+[coat]
+base = "#FDF9F4"
+belly = "#FFFDFA"
+pattern = "ragdoll"
+pattern_color = "#7C695E"
+fluff = 0.8
+locks = 0
+inner_ear = "#D3AAA3"
+nose = "#DE8C8A"
+
+[eyes]
+color = "#3B70BE"
+size = 0.5

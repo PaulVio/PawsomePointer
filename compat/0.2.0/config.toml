@@ -1,0 +1,20 @@
+# PawsomePointer 0.2.0
+# Quit PawsomePointer before you change this file: the settings window writes all of it anew
+# id of the character, such as som, mek, muek, or the place of a file
+character = "mine-2"
+# size in pixels on a screen that is not scaled (48 to 400), usually 128
+size = 171
+# calm, normal, eager or a number from 0 to 100
+speed = 73
+# opacity in % (20 to 100)
+opacity = 45
+# arrow, dot or paw
+pointer = "paw"
+# english or thai
+language = "english"
+# shortcut for the menu: ctrl+alt+shift+p (or m, k, j), or off
+menu_key = "ctrl+alt+shift+k"
+# fade while typing / hide from full-screen programs / hide from screenshots
+fade_when_typing = true
+hide_on_full_screen = false
+hide_from_screenshots = false

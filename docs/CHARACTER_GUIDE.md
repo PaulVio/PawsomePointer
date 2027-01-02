@@ -12,23 +12,23 @@ The shortest way with an AI assistant: open this folder in it and ask, for examp
 
 ### Rolling one
 
-![Choose Random character, roll again as often as you like, and keep the one you like. Below: twelve animals that came up, and how to rename, change or remove one.](images/roll.png)
+![Click Roll, then Again as often as you like, and Keep it when you like one. Below: twelve animals that came up, and how to rename, change or remove one.](images/roll.png)
 
-In the menu of the cat icon, choose **Random character**. The animal changes at once, and you can do it as often as you like: each new one takes the place of the last random one.
+Click the cat's face next to the clock to open the window, and there **Roll**. The animal changes at once. **Again** rolls another, as often as you like: each new one takes the place of the last random one.
 
-If you like one, choose **Keep this random one**. It is saved as `characters/mine-1.toml`, `mine-2.toml` and so on, and stays in the menu. You can rename it with `name` and `name_en` in its file.
+If you like one, click **Keep it**. It is saved as `characters/mine-1.toml`, `mine-2.toml` and so on, and stays on the shelf, under **Mine**. You can rename it with `name` and `name_en` in its file.
 
-To get rid of one, choose it under **Remove a character**. Its file goes to the Recycle Bin. The characters that come with the program cannot be removed, so this list is grey until you have added one.
+To get rid of one, choose it on the shelf and click the bin next to its name. Its file goes to the Recycle Bin. The characters that come with the program have no bin.
 
-The `characters` folder is always next to `pawsomepointer.exe`, wherever you put it, and is made when you roll for the first time. Only an exe that was just built in this project (`target/release`) uses the project's own `characters/`.
+The `characters` folder is always next to `pawsomepointer.exe`, wherever that is, and is made when you roll for the first time. If you installed the program, both are in `%LOCALAPPDATA%\Programs\PawsomePointer`; paste that into the address bar of a folder. Only an exe that was just built in this project (`target/release`) uses the project's own `characters/`.
 
-On the command line, `target/release/paw-studio random out/new.toml` only **writes a file**. It has to be installed with `install` and chosen in the menu before it shows. `random --seed NUMBER` gives the same animal every time.
+On the command line, `target/release/paw-studio random out/new.toml` only **writes a file**. It shows once you have added it in the window. `random --seed NUMBER` gives the same animal every time.
 
 ### Asking an AI assistant
 
 ![Pick an AI, tell it what you want or send a photo, ask for changes, and look at the picture before you say yes](images/ask.png)
 
-**One that works in a folder**, such as Claude Code or Cursor: open the folder with `pawsomepointer.exe` and `paw-studio.exe` in it, and send this. Change the list to your own animal, and delete the lines you don't mind about.
+**One that works in a folder**, such as Claude Code or Cursor: open the folder with `pawsomepointer.exe` and `paw-studio.exe` in it (if you installed them, `%LOCALAPPDATA%\Programs\PawsomePointer`), and send this. Change the list to your own animal, and delete the lines you don't mind about.
 
 ```text
 Make a character for PawsomePointer.
@@ -57,7 +57,7 @@ Give me the whole .toml file in one code block.
 Choose what I left out, and tell me what you chose.
 ```
 
-Save its answer and check it like `mochi.toml` [below](#writing-it-yourself). If `check` finds a mistake, paste the message into the chat. To have the looks improved, attach the preview picture.
+Save its answer and add it like `mochi.toml` [below](#writing-it-yourself). If there is a mistake in it, paste the message into the chat. To have the looks improved, attach a picture of it.
 
 **With a photo**, attach it and write *"Make it look like the animal in the photo"* in place of the list. Best is a photo of the whole animal in daylight.
 
@@ -65,9 +65,9 @@ Save its answer and check it like `mochi.toml` [below](#writing-it-yourself). If
 
 ### Writing it yourself
 
-![Save the text as mochi.toml, what each line changes in six steps, how to read a line, the three commands to try it out, and what to do about mistakes](images/write.png)
+![Save the text as mochi.toml, what each line changes in six steps, how to read a line, adding it in the window, what to do about mistakes, and two commands to check more](images/write.png)
 
-This is the file in the picture. Paste it into Notepad and save it as `mochi.toml` next to `paw-studio.exe`; under *Save as type* choose *All files*, or Notepad adds `.txt` to the name.
+This is the file in the picture. Paste it into Notepad and save it as `mochi.toml` in any folder; under *Save as type* choose *All files*, or Notepad adds `.txt` to the name. Then click **Add** in the window and choose it.
 
 ```toml
 format = 1
@@ -110,11 +110,11 @@ The rest of this page says the same in more detail. Its commands are for a copy 
 4. **Look at it:** `target/release/paw-studio preview out/ID.toml out/ID.png`. Open the picture every time, and go through the list below.
 5. **Improve it, three rounds at most.** If it is still not right, tell the user plainly what the skeleton cannot do.
 6. **Show the user the picture and wait for a yes.**
-7. **Install it** with `target/release/paw-studio install out/ID.toml`, and tell the user to choose it from the menu of the cat icon, under **Character**. The command does not overwrite an id that is already there. Use `install --replace` only when the user wants to change that character.
+7. **Install it** with `target/release/paw-studio install out/ID.toml`, and tell the user to choose it on the shelf in the window, under **Mine**. The command does not overwrite an id that is already there. Use `install --replace` only when the user wants to change that character.
 
 **When the user asks for a change**, change only the fields it needs and leave the rest alone. Preview it again, and say which values you changed. A character that is installed already needs `install --replace`, after the user's yes.
 
-**If you cannot run programs**, as in a chat, write the whole file in one code block, using only the fields and ranges below. Say that you have not seen the picture. Ask the user to save the file as `ID.toml`, run `check` and `preview`, and send you the message and the picture. Then go on from step 5; the user installs it.
+**If you cannot run programs**, as in a chat, write the whole file in one code block, using only the fields and ranges below. Say that you have not seen the picture. Ask the user to save the file as `ID.toml`, click **Add** in the window, and send you the message, if there is one, and a picture of the animal. Then go on from step 5.
 
 If the character is on the screen already, it changes by itself within about a second (two while it sleeps). If there is a mistake in the new file, the old looks stay.
 
@@ -137,8 +137,8 @@ Only `format`, `id` and `name` are required. If a field is misspelled or a value
 |---|---|---|---|
 | `format` | `1` | – | version of the file format |
 | `id` | `a-z 0-9 -`, up to 40 | – | name of the file, and what the program remembers |
-| `name` | 1–40 characters | – | name in the Thai menu |
-| `name_en` | 1–40 characters | same as `name` | name in the English menu; best always given |
+| `name` | 1–40 characters | – | name in Thai |
+| `name_en` | 1–40 characters | same as `name` | name in English; best always given |
 | `body.length` | 0.75–1.6 | 1.0 | longer body |
 | `body.girth` `body.legs` | 0.75–1.3 | 1.0 | stouter / longer legs |
 | `body.neck` | 0–1 | 0 | a neck so thick that head and body become one line, like an otter. Together with `fluff` it becomes a round ball of fur with a tufted edge, like a Pomeranian |

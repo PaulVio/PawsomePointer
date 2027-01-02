@@ -1,0 +1,39 @@
+# Small-clawed otter: grey-brown, light cheeks and throat, small round ears, long body on short legs, tail thick at the root and thin at the tip
+format = 1
+id = "plathu"
+name = "ปลาทู"
+name_en = "Plathu"
+
+[body]
+length = 1.6
+girth = 0.95
+legs = 0.8
+neck = 1.0
+
+[head]
+cheeks = 0.2
+muzzle = 1.25
+size = 0.75
+snout = 0.35
+
+[ears]
+shape = "round"
+size = 0.75
+low = 0.7
+
+[tail]
+shape = "rudder"
+
+[coat]
+base = "#8C6B55"
+belly = "#EFE0CC"
+pattern = "otter"
+inner_ear = "#B98F7C"
+nose = "#3A2B2B"
+
+[eyes]
+color = "#4A3024"
+shape = "bead"
+
+[motion]
+bounce = 1.2
